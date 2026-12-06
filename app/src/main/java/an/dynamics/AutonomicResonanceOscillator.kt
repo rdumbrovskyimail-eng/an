@@ -65,8 +65,8 @@ class BilateralTrailRingBuffer(val capacity: Int = 18) {
     val xCoords = FloatArray(capacity)
     val yCoords = FloatArray(capacity)
     val energies = FloatArray(capacity)
-    private var headIndex: Int = 0
-    private var filledCount: Int = 0
+    @PublishedApi internal var headIndex: Int = 0
+    @PublishedApi internal var filledCount: Int = 0
 
     fun reset() {
         xCoords.fill(0f)
@@ -85,8 +85,7 @@ class BilateralTrailRingBuffer(val capacity: Int = 18) {
     }
 
     /**
-     * Inline-итератор от самого свежего (age = 0) к самому старому образцу
-     * с поддержкой Kotlin 2.2 non-local `break`/`continue`.
+     * Inline-итератор от самого свежего (age = 0) к самому старому образцу.
      */
     inline fun forEachFromNewest(visitor: (ageIndex: Int, x: Float, y: Float, decayAlpha: Float) -> Unit) {
         for (age in 0 until filledCount) {
@@ -328,7 +327,7 @@ class AutonomicResonanceOscillator(
     }
 
     /**
-     * Оценка актуальности текстовой дыхательной подсказки для UI (с Kotlin 2.2 guard).
+     * Оценка актуальности текстовой дыхательной подсказки для UI.
      */
     fun recommendedRespirationFocusHint(state: FrameVisualState): Float = when (state.activeMacroPhase) {
         MacroPhase.PHASE_2_AUTONOMIC_RESONANCE if state.respirationWeight > 0.7f -> 1.0f
