@@ -12,6 +12,7 @@ import android.view.Display
 import android.view.Surface
 import android.view.Window
 import androidx.annotation.MainThread
+import androidx.annotation.RequiresApi
 import an.core.FrameIndex
 import an.core.HardwareDisplaySpec
 import kotlin.math.abs
@@ -36,10 +37,10 @@ enum class ThermalGuardTier {
  * Без-GC кольцевой буфер телеметрии кадров на 240 слотов (ровно 4 секунды @ 60 Гц).
  */
 class TimingTelemetryRingBuffer(private val capacity: Int = 240) {
-    private val frameIntervalsNs = LongArray(capacity)
-    private val validFlags = BooleanArray(capacity)
-    private var writeCursor: Int = 0
-    private var filledCount: Int = 0
+    @PublishedApi internal val frameIntervalsNs = LongArray(capacity)
+    @PublishedApi internal val validFlags = BooleanArray(capacity)
+    @PublishedApi internal var writeCursor: Int = 0
+    @PublishedApi internal var filledCount: Int = 0
 
     fun reset() {
         frameIntervalsNs.fill(0L)
@@ -68,7 +69,6 @@ class TimingTelemetryRingBuffer(private val capacity: Int = 240) {
 
     /**
      * Вычисление реальной частоты, среднего и максимального джиттера (в мс) и выпавших кадров (> 22 мс).
-     * Использует Kotlin 2.2 non-local `continue`/`break` в inline-лямбде.
      */
     fun computeStats(maxSamplesToInspect: Int = capacity): FramePacingMetrics {
         var count = 0
@@ -77,8 +77,11 @@ class TimingTelemetryRingBuffer(private val capacity: Int = 240) {
         var maxJitterNs = 0L
         var droppedCount = 0
 
-        forEachRecentSample { ageIndex, intervalNs ->
-            if (ageIndex >= maxSamplesToInspect) break // Kotlin 2.2 non-local break
+        val limit = minOf(maxSamplesToInspect.coerceAtLeast(0), filledCount)
+        for (ageIndex in 0 until limit) {
+            val slot = (writeCursor - 1 - ageIndex + capacity) % capacity
+            if (!validFlags[slot]) continue
+            val intervalNs = frameIntervalsNs[slot]
             if (intervalNs > 100_000_000L) continue // Игнорируем паузу/сворачивание (>100мс)
 
             sumNs += intervalNs
@@ -155,9 +158,7 @@ class S23Ultra60HzPacer(
     private var accumulatorNs: Long = 0L
 
     private val thermalListener: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        PowerManager.OnThermalStatusChangedListener { status ->
-            currentThermalTier = mapThermalStatus(status)
-        }
+        createThermalListener()
     } else {
         null
     }
@@ -321,15 +322,18 @@ class S23Ultra60HzPacer(
         logicalFrameCounter++
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun createThermalListener(): Any =
+        PowerManager.OnThermalStatusChangedListener { status ->
+            currentThermalTier = mapThermalStatus(status)
+        }
+
     private fun registerSystemMonitors() {
         if (listenersRegistered) return
         listenersRegistered = true
         displayManager?.registerDisplayListener(displayListener, mainHandler)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
-            if (listener != null) {
-                runCatching { powerManager.addThermalStatusListener(listener) }
-            }
+            registerThermalStatusQ()
         }
     }
 
@@ -338,11 +342,20 @@ class S23Ultra60HzPacer(
         listenersRegistered = false
         displayManager?.unregisterDisplayListener(displayListener)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
-            if (listener != null) {
-                runCatching { powerManager.removeThermalStatusListener(listener) }
-            }
+            unregisterThermalStatusQ()
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun registerThermalStatusQ() {
+        val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener ?: return
+        runCatching { powerManager.addThermalStatusListener(listener) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun unregisterThermalStatusQ() {
+        val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener ?: return
+        runCatching { powerManager.removeThermalStatusListener(listener) }
     }
 
     private fun refreshPanelRateEstimate() {
@@ -374,24 +387,17 @@ class S23Ultra60HzPacer(
         return bestMode
     }
 
-    /**
-     * Kotlin 2.2 guard-условия в `when` для классификации частоты LTPO-дисплея.
-     */
     private fun evaluateLockStatus(refreshHz: Float): DisplayLockStatus = when (refreshHz) {
         in 59.5f..60.5f -> DisplayLockStatus.LOCKED_NATIVE_60HZ
         in 118.0f..122.0f -> DisplayLockStatus.DECIMATED_FROM_120HZ
         else -> DisplayLockStatus.UNVERIFIED_REFRESH_RATE
     }
 
-    private fun mapThermalStatus(status: Int): ThermalGuardTier =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            ThermalGuardTier.NOMINAL
-        } else {
-            when (status) {
-                PowerManager.THERMAL_STATUS_NONE,
-                PowerManager.THERMAL_STATUS_LIGHT -> ThermalGuardTier.NOMINAL
-                PowerManager.THERMAL_STATUS_MODERATE -> ThermalGuardTier.WARM_THROTTLED
-                else -> ThermalGuardTier.SEVERE_PROTECT
-            }
-        }
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun mapThermalStatus(status: Int): ThermalGuardTier = when (status) {
+        PowerManager.THERMAL_STATUS_NONE,
+        PowerManager.THERMAL_STATUS_LIGHT -> ThermalGuardTier.NOMINAL
+        PowerManager.THERMAL_STATUS_MODERATE -> ThermalGuardTier.WARM_THROTTLED
+        else -> ThermalGuardTier.SEVERE_PROTECT
+    }
 }
