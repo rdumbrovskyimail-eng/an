@@ -115,215 +115,222 @@ object TwentyBlockCurriculum {
         val k4100 = ColorTempKelvin(4100f)
         val k4500 = ColorTempKelvin(4500f)
         val k5000 = ColorTempKelvin(5000f)
-        val k5500 = ColorTempKelvin(5500f)
-        val k5800 = ColorTempKelvin(5800f)
+        val k5300 = ColorTempKelvin(5300f)
+        val k5600 = ColorTempKelvin(5600f)
 
         val breath01Hz = RespirationHz(0.10f)
         val isi1000 = SaccadeIsiMs(1000f)
         val isi850 = SaccadeIsiMs(850f)
         val isi750 = SaccadeIsiMs(750f)
 
-        // Блок 01: Мягкие сумерки над зеркальным озером и горным контуром, низкая нагрузка на зрение
+        // Блок 01: Тихие сумерки над альпийским озером (плотный силуэт мягких гор без перегруза деталей)
         val b01Start = BlockEndpointSpec(
-            skyKelvin = k2900, skyLuminance = 0.085f,
-            horizonKelvin = k2900, horizonLuminance = 0.145f,
-            groundLuminance = 0.055f,
-            melanopsin480Mix = 0.02f, chromaSaturation = 0.22f,
-            dissociationVeil = 0.86f,
-            sunElevation = SunElevationDeg(-4.5f), sunAzimuthX = -0.22f,
-            solarDiscIntensity = 0.05f, crepuscularRayStrength = 0.02f,
-            cloudCoverage = 0.34f, valleyMistDensity = 0.82f,
-            waterReflectionWeight = 0.42f, starfieldVisibility = 0.42f, foregroundFoliageWeight = 0.06f,
-            fractalDimension = FractalDimension(1.20f), fractalOctaves = 2.6f, fractalVisibility = 0.16f,
+            skyKelvin = k2900, skyLuminance = 0.095f,
+            horizonKelvin = k2900, horizonLuminance = 0.155f,
+            groundLuminance = 0.062f,
+            melanopsin480Mix = 0.02f, chromaSaturation = 0.24f,
+            dissociationVeil = 0.84f,
+            sunElevation = SunElevationDeg(-4.5f), sunAzimuthX = -0.20f,
+            solarDiscIntensity = 0.06f, crepuscularRayStrength = 0.02f,
+            cloudCoverage = 0.34f, valleyMistDensity = 0.84f,
+            waterReflectionWeight = 0.46f, starfieldVisibility = 0.48f, foregroundFoliageWeight = 0.08f,
+            fractalDimension = FractalDimension(1.18f), fractalOctaves = 2.3f, fractalVisibility = 0.74f,
             respirationWeight = 0.0f, cardioWeight = 0.0f,
             bilateralHz = 0.0f, bilateralVisibility = 0.0f, saccadeBridgeMix = 0.0f, saccadeIsiMs = isi1000,
-            peripheralSpread = 0.35f, peripheralAlpha = 0.0f,
-            opticFlowMetersPerSec = 0.0f, depthSeparation = 0.14f, horizonGravityShift = 0.08f,
-            gyroParallaxGain = 0.0f, somaticAgencyWeight = 0.0f, hapticGain = 0.0f, audioOceanGain = 0.12f
+            peripheralSpread = 0.40f, peripheralAlpha = 0.0f,
+            opticFlowMetersPerSec = 0.0f, depthSeparation = 0.16f, horizonGravityShift = 0.07f,
+            gyroParallaxGain = 0.0f, somaticAgencyWeight = 0.06f, hapticGain = 0.0f, audioOceanGain = 0.14f
         )
         val b01End = b01Start.copy(
-            skyLuminance = 0.115f, horizonLuminance = 0.185f, groundLuminance = 0.075f,
-            chromaSaturation = 0.28f, dissociationVeil = 0.80f,
-            sunElevation = SunElevationDeg(-3.4f), solarDiscIntensity = 0.08f,
-            waterReflectionWeight = 0.48f, starfieldVisibility = 0.34f,
-            fractalVisibility = 0.22f, horizonGravityShift = 0.04f, audioOceanGain = 0.18f
+            skyLuminance = 0.125f, horizonLuminance = 0.195f, groundLuminance = 0.080f,
+            chromaSaturation = 0.29f, dissociationVeil = 0.78f,
+            sunElevation = SunElevationDeg(-3.5f), solarDiscIntensity = 0.10f,
+            waterReflectionWeight = 0.52f, starfieldVisibility = 0.38f,
+            fractalVisibility = 0.80f, horizonGravityShift = 0.04f, audioOceanGain = 0.19f
         )
 
         val b02End = b01End.copy(
-            skyKelvin = k3150, skyLuminance = 0.145f, horizonLuminance = 0.215f,
-            dissociationVeil = 0.74f, chromaSaturation = 0.33f,
-            sunElevation = SunElevationDeg(-2.5f), valleyMistDensity = 0.72f,
-            waterReflectionWeight = 0.54f, starfieldVisibility = 0.24f,
-            peripheralSpread = 0.88f, peripheralAlpha = 0.58f, depthSeparation = 0.26f
+            skyKelvin = k3150, skyLuminance = 0.155f, horizonLuminance = 0.225f,
+            dissociationVeil = 0.71f, chromaSaturation = 0.35f,
+            sunElevation = SunElevationDeg(-2.5f), valleyMistDensity = 0.74f,
+            waterReflectionWeight = 0.58f, starfieldVisibility = 0.28f,
+            fractalVisibility = 0.84f,
+            peripheralSpread = 0.88f, peripheralAlpha = 0.58f, depthSeparation = 0.28f
         )
 
         val b03End = b02End.copy(
-            skyKelvin = k3400, skyLuminance = 0.180f, horizonLuminance = 0.255f,
-            dissociationVeil = 0.60f, chromaSaturation = 0.39f,
-            sunElevation = SunElevationDeg(-1.6f), solarDiscIntensity = 0.14f,
-            crepuscularRayStrength = 0.06f, valleyMistDensity = 0.62f, starfieldVisibility = 0.14f,
-            fractalDimension = FractalDimension(1.24f), fractalVisibility = 0.32f,
-            peripheralSpread = 0.92f, peripheralAlpha = 0.45f, depthSeparation = 0.38f
+            skyKelvin = k3400, skyLuminance = 0.190f, horizonLuminance = 0.265f,
+            dissociationVeil = 0.58f, chromaSaturation = 0.41f,
+            sunElevation = SunElevationDeg(-1.5f), solarDiscIntensity = 0.16f,
+            crepuscularRayStrength = 0.07f, valleyMistDensity = 0.64f, starfieldVisibility = 0.16f,
+            fractalDimension = FractalDimension(1.24f), fractalOctaves = 2.8f, fractalVisibility = 0.88f,
+            peripheralSpread = 0.92f, peripheralAlpha = 0.44f, depthSeparation = 0.38f,
+            somaticAgencyWeight = 0.22f
         )
 
         val b04End = b03End.copy(
-            skyLuminance = 0.210f, horizonLuminance = 0.285f, groundLuminance = 0.115f,
-            dissociationVeil = 0.54f,
-            sunElevation = SunElevationDeg(-0.8f), waterReflectionWeight = 0.62f,
-            foregroundFoliageWeight = 0.18f, horizonGravityShift = -0.04f,
-            depthSeparation = 0.46f, hapticGain = 0.15f, audioOceanGain = 0.24f
+            skyLuminance = 0.220f, horizonLuminance = 0.295f, groundLuminance = 0.120f,
+            dissociationVeil = 0.52f,
+            sunElevation = SunElevationDeg(-0.6f), waterReflectionWeight = 0.64f,
+            foregroundFoliageWeight = 0.20f, horizonGravityShift = -0.03f,
+            fractalVisibility = 0.90f,
+            depthSeparation = 0.46f, gyroParallaxGain = 0.16f, hapticGain = 0.18f, audioOceanGain = 0.25f
         )
 
         val b05End = b04End.copy(
             skyKelvin = k3700, horizonKelvin = k3400,
-            skyLuminance = 0.245f, horizonLuminance = 0.320f,
-            dissociationVeil = 0.50f, chromaSaturation = 0.44f,
-            sunElevation = SunElevationDeg(0.2f), sunAzimuthX = -0.15f,
-            solarDiscIntensity = 0.22f, crepuscularRayStrength = 0.10f,
-            starfieldVisibility = 0.04f, cloudCoverage = 0.40f,
-            respirationWeight = 0.85f, hapticGain = 0.32f, audioOceanGain = 0.32f
+            skyLuminance = 0.255f, horizonLuminance = 0.330f,
+            dissociationVeil = 0.48f, chromaSaturation = 0.46f,
+            sunElevation = SunElevationDeg(0.6f), sunAzimuthX = -0.14f,
+            solarDiscIntensity = 0.25f, crepuscularRayStrength = 0.14f,
+            starfieldVisibility = 0.05f, cloudCoverage = 0.40f,
+            respirationWeight = 0.86f, hapticGain = 0.34f, audioOceanGain = 0.32f
         )
 
         val b06End = b05End.copy(
             skyKelvin = k3700, horizonKelvin = k3700,
-            skyLuminance = 0.285f, horizonLuminance = 0.365f,
-            dissociationVeil = 0.46f, chromaSaturation = 0.49f,
-            sunElevation = SunElevationDeg(1.2f), solarDiscIntensity = 0.28f,
+            skyLuminance = 0.295f, horizonLuminance = 0.375f,
+            dissociationVeil = 0.44f, chromaSaturation = 0.51f,
+            sunElevation = SunElevationDeg(2.0f), solarDiscIntensity = 0.33f,
+            crepuscularRayStrength = 0.22f,
             starfieldVisibility = 0.0f, valleyMistDensity = 0.54f,
-            waterReflectionWeight = 0.68f,
+            waterReflectionWeight = 0.70f,
             respirationWeight = 1.00f, fractalDimension = FractalDimension(1.28f), fractalOctaves = 3.4f,
-            fractalVisibility = 0.40f, hapticGain = 0.46f, audioOceanGain = 0.38f
+            fractalVisibility = 0.93f, hapticGain = 0.46f, audioOceanGain = 0.38f
         )
 
         val b07End = b06End.copy(
-            skyLuminance = 0.310f, horizonLuminance = 0.390f,
-            dissociationVeil = 0.43f, chromaSaturation = 0.53f,
-            sunElevation = SunElevationDeg(2.0f), waterReflectionWeight = 0.72f,
-            respirationWeight = 0.92f, cardioWeight = 0.72f,
-            somaticAgencyWeight = 0.24f, hapticGain = 0.52f
+            skyLuminance = 0.325f, horizonLuminance = 0.405f,
+            dissociationVeil = 0.40f, chromaSaturation = 0.55f,
+            sunElevation = SunElevationDeg(3.2f), waterReflectionWeight = 0.74f,
+            respirationWeight = 0.90f, cardioWeight = 0.75f,
+            somaticAgencyWeight = 0.34f, hapticGain = 0.52f
         )
 
         val b08End = b07End.copy(
             skyKelvin = k4100, horizonKelvin = k3700,
-            skyLuminance = 0.340f, horizonLuminance = 0.420f,
-            dissociationVeil = 0.38f, chromaSaturation = 0.57f,
-            sunElevation = SunElevationDeg(2.8f), crepuscularRayStrength = 0.16f,
-            respirationWeight = 0.78f, cardioWeight = 0.42f,
-            peripheralAlpha = 0.35f, depthSeparation = 0.54f
+            skyLuminance = 0.355f, horizonLuminance = 0.435f,
+            dissociationVeil = 0.36f, chromaSaturation = 0.59f,
+            sunElevation = SunElevationDeg(4.2f), crepuscularRayStrength = 0.26f,
+            respirationWeight = 0.76f, cardioWeight = 0.40f,
+            peripheralAlpha = 0.34f, depthSeparation = 0.56f
         )
 
         val b09End = b08End.copy(
-            dissociationVeil = 0.34f, chromaSaturation = 0.61f,
-            sunElevation = SunElevationDeg(3.6f), waterReflectionWeight = 0.78f,
-            respirationWeight = 0.62f, cardioWeight = 0.20f,
-            bilateralHz = 0.35f, bilateralVisibility = 0.88f, saccadeBridgeMix = 0.0f,
+            dissociationVeil = 0.32f, chromaSaturation = 0.63f,
+            sunElevation = SunElevationDeg(5.2f), waterReflectionWeight = 0.79f,
+            respirationWeight = 0.58f, cardioWeight = 0.18f,
+            bilateralHz = 0.38f, bilateralVisibility = 0.90f, saccadeBridgeMix = 0.0f,
             hapticGain = 0.64f, audioOceanGain = 0.42f
         )
 
         val b10End = b09End.copy(
             skyKelvin = k4100, horizonKelvin = k4100,
-            skyLuminance = 0.385f, horizonLuminance = 0.470f,
-            dissociationVeil = 0.29f, chromaSaturation = 0.67f,
-            sunElevation = SunElevationDeg(4.5f), sunAzimuthX = -0.10f,
-            solarDiscIntensity = 0.38f,
-            bilateralHz = 0.65f, bilateralVisibility = 0.95f, saccadeBridgeMix = 0.12f,
+            skyLuminance = 0.400f, horizonLuminance = 0.485f,
+            dissociationVeil = 0.27f, chromaSaturation = 0.68f,
+            sunElevation = SunElevationDeg(6.4f), sunAzimuthX = -0.09f,
+            solarDiscIntensity = 0.44f,
+            bilateralHz = 0.65f, bilateralVisibility = 0.96f, saccadeBridgeMix = 0.14f,
             hapticGain = 0.70f
         )
 
         val b11End = b10End.copy(
-            skyKelvin = k4500, skyLuminance = 0.425f, horizonLuminance = 0.510f,
-            dissociationVeil = 0.25f, chromaSaturation = 0.71f,
-            sunElevation = SunElevationDeg(5.4f), crepuscularRayStrength = 0.24f,
-            bilateralHz = 0.68f, bilateralVisibility = 0.92f, saccadeBridgeMix = 0.78f,
-            saccadeIsiMs = isi750, peripheralAlpha = 0.52f
+            skyKelvin = k4500, skyLuminance = 0.440f, horizonLuminance = 0.520f,
+            dissociationVeil = 0.23f, chromaSaturation = 0.72f,
+            sunElevation = SunElevationDeg(7.5f), crepuscularRayStrength = 0.32f,
+            bilateralHz = 0.68f, bilateralVisibility = 0.92f, saccadeBridgeMix = 0.80f,
+            saccadeIsiMs = isi750, peripheralAlpha = 0.50f
         )
 
+        // Конец блока 12 полностью растворяет сферу ЭМДР перед переходом в фазу фракталов
         val b12End = b11End.copy(
-            skyLuminance = 0.460f, horizonLuminance = 0.540f,
-            dissociationVeil = 0.21f, chromaSaturation = 0.75f,
-            sunElevation = SunElevationDeg(6.2f), valleyMistDensity = 0.44f,
-            bilateralHz = 0.32f, bilateralVisibility = 0.18f, saccadeBridgeMix = 0.25f,
+            skyLuminance = 0.475f, horizonLuminance = 0.550f,
+            dissociationVeil = 0.19f, chromaSaturation = 0.76f,
+            sunElevation = SunElevationDeg(8.6f), valleyMistDensity = 0.44f,
+            bilateralHz = 0.0f, bilateralVisibility = 0.0f, saccadeBridgeMix = 0.0f,
             saccadeIsiMs = isi850, peripheralSpread = 0.95f, peripheralAlpha = 0.62f,
-            respirationWeight = 0.65f
+            respirationWeight = 0.62f, fractalVisibility = 0.96f
         )
 
         val b13End = b12End.copy(
             skyKelvin = k4500, horizonKelvin = k4500,
-            skyLuminance = 0.500f, horizonLuminance = 0.575f,
-            dissociationVeil = 0.17f, chromaSaturation = 0.79f,
-            sunElevation = SunElevationDeg(8.0f), solarDiscIntensity = 0.48f,
-            crepuscularRayStrength = 0.34f, cloudCoverage = 0.44f,
-            bilateralVisibility = 0.0f, bilateralHz = 0.0f,
-            fractalDimension = FractalDimension(1.35f), fractalOctaves = 4.3f, fractalVisibility = 0.76f,
-            depthSeparation = 0.66f, foregroundFoliageWeight = 0.36f, hapticGain = 0.35f
+            skyLuminance = 0.515f, horizonLuminance = 0.585f,
+            dissociationVeil = 0.15f, chromaSaturation = 0.80f,
+            sunElevation = SunElevationDeg(10.4f), solarDiscIntensity = 0.54f,
+            crepuscularRayStrength = 0.40f, cloudCoverage = 0.44f,
+            fractalDimension = FractalDimension(1.36f), fractalOctaves = 4.4f, fractalVisibility = 0.98f,
+            depthSeparation = 0.68f, gyroParallaxGain = 0.28f, foregroundFoliageWeight = 0.38f,
+            somaticAgencyWeight = 0.45f, hapticGain = 0.35f
         )
 
         val b14End = b13End.copy(
-            skyKelvin = k5000, skyLuminance = 0.550f, horizonLuminance = 0.620f,
-            dissociationVeil = 0.13f, chromaSaturation = 0.84f,
-            sunElevation = SunElevationDeg(10.5f), sunAzimuthX = -0.05f,
-            solarDiscIntensity = 0.58f, crepuscularRayStrength = 0.46f,
-            valleyMistDensity = 0.36f,
-            fractalDimension = FractalDimension(1.43f), fractalOctaves = 5.0f, fractalVisibility = 0.90f,
-            depthSeparation = 0.74f, melanopsin480Mix = 0.14f
+            skyKelvin = k5000, skyLuminance = 0.565f, horizonLuminance = 0.630f,
+            dissociationVeil = 0.11f, chromaSaturation = 0.85f,
+            sunElevation = SunElevationDeg(12.6f), sunAzimuthX = -0.05f,
+            solarDiscIntensity = 0.62f, crepuscularRayStrength = 0.50f,
+            valleyMistDensity = 0.34f,
+            fractalDimension = FractalDimension(1.43f), fractalOctaves = 5.0f, fractalVisibility = 1.00f,
+            depthSeparation = 0.78f, gyroParallaxGain = 0.42f, melanopsin480Mix = 0.15f
         )
 
         val b15End = b14End.copy(
-            skyLuminance = 0.600f, horizonLuminance = 0.675f, groundLuminance = 0.260f,
-            dissociationVeil = 0.09f, chromaSaturation = 0.88f,
-            sunElevation = SunElevationDeg(13.0f), waterReflectionWeight = 0.86f,
-            foregroundFoliageWeight = 0.52f,
-            fractalDimension = FractalDimension(1.40f), fractalOctaves = 4.7f, fractalVisibility = 0.82f,
-            opticFlowMetersPerSec = 1.12f, depthSeparation = 0.86f, peripheralAlpha = 0.48f
+            skyLuminance = 0.615f, horizonLuminance = 0.680f, groundLuminance = 0.265f,
+            dissociationVeil = 0.075f, chromaSaturation = 0.89f,
+            sunElevation = SunElevationDeg(14.8f), waterReflectionWeight = 0.86f,
+            foregroundFoliageWeight = 0.54f,
+            fractalDimension = FractalDimension(1.40f), fractalOctaves = 4.8f,
+            opticFlowMetersPerSec = 1.12f, depthSeparation = 0.88f, gyroParallaxGain = 0.62f,
+            peripheralAlpha = 0.45f, somaticAgencyWeight = 0.58f
         )
 
         val b16End = b15End.copy(
-            skyKelvin = k5500, skyLuminance = 0.650f, horizonLuminance = 0.720f,
-            dissociationVeil = 0.06f, chromaSaturation = 0.91f,
-            sunElevation = SunElevationDeg(15.5f), sunAzimuthX = 0.0f,
-            crepuscularRayStrength = 0.58f, foregroundFoliageWeight = 0.62f,
-            opticFlowMetersPerSec = 0.85f, depthSeparation = 0.94f,
+            skyKelvin = k5300, skyLuminance = 0.665f, horizonLuminance = 0.725f,
+            dissociationVeil = 0.045f, chromaSaturation = 0.92f,
+            sunElevation = SunElevationDeg(16.8f), sunAzimuthX = -0.01f,
+            crepuscularRayStrength = 0.58f, foregroundFoliageWeight = 0.64f,
+            opticFlowMetersPerSec = 0.78f, depthSeparation = 0.95f,
             gyroParallaxGain = 0.88f, peripheralSpread = 0.97f, melanopsin480Mix = 0.24f
         )
 
         val b17End = b16End.copy(
-            skyKelvin = k5800, horizonKelvin = k5000,
-            skyLuminance = 0.740f, horizonLuminance = 0.785f, groundLuminance = 0.340f,
-            melanopsin480Mix = 0.36f, chromaSaturation = 0.96f,
-            dissociationVeil = 0.03f,
-            sunElevation = SunElevationDeg(19.0f), solarDiscIntensity = 0.74f,
-            crepuscularRayStrength = 0.66f, valleyMistDensity = 0.24f,
-            opticFlowMetersPerSec = 0.42f, gyroParallaxGain = 0.94f, respirationWeight = 0.55f
+            skyKelvin = k5600, horizonKelvin = k5000,
+            skyLuminance = 0.745f, horizonLuminance = 0.785f, groundLuminance = 0.340f,
+            melanopsin480Mix = 0.34f, chromaSaturation = 0.96f,
+            dissociationVeil = 0.02f,
+            sunElevation = SunElevationDeg(19.0f), sunAzimuthX = 0.0f,
+            solarDiscIntensity = 0.76f, crepuscularRayStrength = 0.64f, valleyMistDensity = 0.22f,
+            opticFlowMetersPerSec = 0.36f, gyroParallaxGain = 0.94f, respirationWeight = 0.54f,
+            somaticAgencyWeight = 0.75f
         )
 
         val b18End = b17End.copy(
-            skyLuminance = 0.780f, horizonLuminance = 0.810f,
-            dissociationVeil = 0.015f, chromaSaturation = 0.98f,
-            sunElevation = SunElevationDeg(21.5f), waterReflectionWeight = 0.92f,
-            opticFlowMetersPerSec = 0.18f, somaticAgencyWeight = 1.00f,
-            hapticGain = 0.75f, gyroParallaxGain = 0.96f
+            skyLuminance = 0.785f, horizonLuminance = 0.812f,
+            dissociationVeil = 0.01f, chromaSaturation = 0.98f,
+            sunElevation = SunElevationDeg(20.5f), waterReflectionWeight = 0.92f,
+            opticFlowMetersPerSec = 0.14f, somaticAgencyWeight = 1.00f,
+            hapticGain = 0.76f, gyroParallaxGain = 0.96f
         )
 
         val b19End = b18End.copy(
-            skyKelvin = k5500, horizonKelvin = k5500,
+            skyKelvin = k5600, horizonKelvin = k5300,
             skyLuminance = 0.825f, horizonLuminance = 0.835f, groundLuminance = 0.390f,
             melanopsin480Mix = 0.28f, chromaSaturation = 1.00f,
             dissociationVeil = 0.00f,
-            sunElevation = SunElevationDeg(24.0f), valleyMistDensity = 0.18f,
-            crepuscularRayStrength = 0.52f, foregroundFoliageWeight = 0.70f,
+            sunElevation = SunElevationDeg(21.5f), valleyMistDensity = 0.16f,
+            crepuscularRayStrength = 0.50f, foregroundFoliageWeight = 0.72f,
             fractalDimension = FractalDimension(1.38f),
-            opticFlowMetersPerSec = 0.08f, somaticAgencyWeight = 0.82f, depthSeparation = 1.00f
+            opticFlowMetersPerSec = 0.06f, somaticAgencyWeight = 0.85f, depthSeparation = 1.00f
         )
 
         val b20End = b19End.copy(
-            skyKelvin = k5500, horizonKelvin = k5000,
+            skyKelvin = k5300, horizonKelvin = k5000,
             skyLuminance = 0.790f, horizonLuminance = 0.805f, groundLuminance = 0.410f,
-            melanopsin480Mix = 0.22f, chromaSaturation = 0.98f,
+            melanopsin480Mix = 0.20f, chromaSaturation = 0.98f,
             dissociationVeil = 0.00f,
-            sunElevation = SunElevationDeg(25.0f), crepuscularRayStrength = 0.40f,
+            sunElevation = SunElevationDeg(21.8f), crepuscularRayStrength = 0.38f,
             opticFlowMetersPerSec = 0.0f,
-            respirationWeight = 0.45f, peripheralAlpha = 0.20f,
-            somaticAgencyWeight = 0.65f, hapticGain = 0.35f, audioOceanGain = 0.14f
+            respirationWeight = 0.45f, peripheralAlpha = 0.18f,
+            somaticAgencyWeight = 0.68f, hapticGain = 0.36f, audioOceanGain = 0.14f
         )
 
         return listOf(
@@ -427,7 +434,7 @@ object TwentyBlockCurriculum {
                 13, "FRACTAL_FLUENCY_LOW_D", MacroPhase.PHASE_4_FRACTAL_AND_OPTIC_FLOW,
                 TherapeuticModality.FRACTAL_FLUENCY, NeuroMechanism.FractalFluencyAlpha,
                 baseDurationSeconds = 45, crossfadeSeconds = 4.5f, somaticCueCode = 13,
-                titleRu = "13. Фрактальная беглость (D = 1.28 → 1.35)",
+                titleRu = "13. Фрактальная беглость (D = 1.28 → 1.36)",
                 somaticPromptRu = "Природные очертания хребтов и тумана не требуют усилий. Смотри свободно.",
                 respirationHz = breath01Hz, start = b12End, end = b13End
             ),
@@ -513,8 +520,8 @@ class BilateralTargetSetpoint {
 }
 
 /**
- * Покадровый детерминированный вычислитель 20-блочной траектории.
- * Не дублирует интеграторы осциллятора и гарантирует C2-гладкие переходы без аллокаций.
+ * Чистый покадровый детерминированный вычислитель 20-блочной траектории.
+ * Вычисляет точное состояние кадра без побочных интеграторов и без аллокаций (< 0.04 мс @ 60 Гц).
  */
 class BlockTimelineEvaluator(
     val timeScale: SessionTimeScale = SessionTimeScale.CLINICAL_FULL_1X
@@ -523,7 +530,6 @@ class BlockTimelineEvaluator(
     val totalFrames: Long
 
     private var cachedBlockCursor: Int = 0
-    private var accumOpticFlowPhase: Float = 0.0f
 
     init {
         var cursor = 0L
@@ -552,7 +558,6 @@ class BlockTimelineEvaluator(
 
     fun resetIntegrators() {
         cachedBlockCursor = 0
-        accumOpticFlowPhase = 0.0f
     }
 
     fun findSpanIndexForFrame(frame: Long): Int {
@@ -575,7 +580,7 @@ class BlockTimelineEvaluator(
     }
 
     /**
-     * Основной расчёт кривой блока для 60.000 Гц (< 0.04 мс на Snapdragon 8 Gen 2, 0 аллокаций).
+     * Основной расчёт кривой блока для 60.000 Гц (0 аллокаций в куче).
      */
     fun evaluateFrameCurve(
         frameIndex: FrameIndex,
@@ -650,7 +655,7 @@ class BlockTimelineEvaluator(
             m480 * 0.35f
         ).scaleChroma(chroma * 0.80f)
         val sunLab = OklabColor.fromKelvinAndMelanopsin(
-            ColorTempKelvin((horTemp * 0.82f).coerceIn(2600f, 5400f)),
+            ColorTempKelvin((horTemp * 0.84f).coerceIn(2600f, 5400f)),
             min(0.95f, horLum + 0.42f),
             0.0f
         ).scaleChroma(max(0.55f, chroma))
@@ -676,14 +681,11 @@ class BlockTimelineEvaluator(
         outBlsSetpoint.targetSaccadeMix = lerp(spec.start.saccadeBridgeMix, spec.end.saccadeBridgeMix, easedT)
         outBlsSetpoint.targetSaccadeIsiMs = lerp(spec.start.saccadeIsiMs.millis, spec.end.saccadeIsiMs.millis, easedT)
 
-        // 4. Панорама, оптический поток и пространственный баланс
+        // 4. Панорама, оптический поток и пространственный баланс (фазу интегрирует осциллятор)
         val flowSpeed = lerp(spec.start.opticFlowMetersPerSec, spec.end.opticFlowMetersPerSec, easedT)
-        accumOpticFlowPhase += flowSpeed * HardwareDisplaySpec.FRAME_DURATION_SEC
-
         outState.peripheralAnchorSpread = lerp(spec.start.peripheralSpread, spec.end.peripheralSpread, easedT)
         outState.peripheralAnchorAlpha = lerp(spec.start.peripheralAlpha, spec.end.peripheralAlpha, easedT)
         outState.opticFlowSpeedMetersPerSec = flowSpeed
-        outState.opticFlowPhaseAccum = accumOpticFlowPhase
         outState.horizonGravityOffset = lerp(spec.start.horizonGravityShift, spec.end.horizonGravityShift, easedT)
         outState.depthLayerSeparation = lerp(spec.start.depthSeparation, spec.end.depthSeparation, easedT)
         outState.gyroParallaxGain = lerp(spec.start.gyroParallaxGain, spec.end.gyroParallaxGain, easedT)
