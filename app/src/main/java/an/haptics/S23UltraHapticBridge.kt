@@ -8,6 +8,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import an.core.FrameVisualState
 import an.core.MacroPhase
 import an.core.TherapeuticModality
@@ -37,7 +38,7 @@ enum class HapticComfortLevel(val masterGain: Float, val labelRu: String) {
  *    при отсутствии конкретного примитива исключён тихий отказ `VibrationEffect.Composition`, вместо него
  *    автоматически запускается калиброванный плавный `createWaveform` с колоколообразной амплитудой;
  * 2) Адаптивное тепловое троттлирование (при `SEVERE_PROTECT` отключаются необязательные микро-импульсы);
- * 3) Полный запрет на резкие механические импульсы — только мягкие телесные сигналы.
+ * 3) Полная совместимость с API 24..37 без `NoSuchMethodError` и Lint-ошибок.
  */
 class S23UltraHapticBridge(
     context: Context,
@@ -45,7 +46,8 @@ class S23UltraHapticBridge(
 ) {
     private val appContext: Context = context.applicationContext
     private val vibrator: Vibrator = resolveVibrator(appContext)
-    private val supportsAmplitude: Boolean = vibrator.hasAmplitudeControl()
+    private val supportsAmplitude: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator.hasAmplitudeControl()
 
     private val supportsLowTick: Boolean
     private val supportsThud: Boolean
@@ -181,7 +183,7 @@ class S23UltraHapticBridge(
     fun emitGroundingRescueConfirmation() {
         if (!vibrator.hasVibrator() || comfortLevel == HapticComfortLevel.OFF) return
         val scale = (0.55f * comfortLevel.masterGain).coerceIn(0.15f, 0.75f)
-        triggerEffect(buildEffectForCue(HapticCueType.GROUNDING_RESCUE_PULSE, scale))
+        triggerCue(HapticCueType.GROUNDING_RESCUE_PULSE, scale)
     }
 
     private fun enqueueCue(type: HapticCueType, scale: Float) {
@@ -191,16 +193,6 @@ class S23UltraHapticBridge(
         queueSize++
     }
 
-    private inline fun forEachQueuedCue(action: (index: Int, cue: HapticCueType, scale: Float) -> Unit) {
-        for (i in 0 until queueSize) {
-            val cue = cueTypesQueue[i] ?: continue
-            action(i, cue, cueScaleQueue[i])
-        }
-    }
-
-    /**
-     * Диспетчер очереди с Kotlin 2.2 guard-условиями и non-local `continue`/`break`.
-     */
     private fun processHapticQueue(
         state: FrameVisualState,
         thermalTier: ThermalGuardTier,
@@ -208,39 +200,26 @@ class S23UltraHapticBridge(
     ) {
         if (queueSize == 0) return
 
-        var dispatched = false
-
-        forEachQueuedCue { _, cue, scale ->
-            if (dispatched) break // Kotlin 2.2 non-local break
+        for (i in 0 until queueSize) {
+            val cue = cueTypesQueue[i] ?: continue
+            val scale = cueScaleQueue[i]
 
             when (cue) {
-                HapticCueType.BILATERAL_EDGE_ANCHOR if (nowElapsedMs - lastBilateralPulseMs < 240L) -> {
-                    continue
-                }
+                HapticCueType.BILATERAL_EDGE_ANCHOR if (nowElapsedMs - lastBilateralPulseMs < 240L) -> continue
 
-                HapticCueType.RESPIRATION_CREST_TRANSITION if (nowElapsedMs - lastBreathPulseMs < 1500L) -> {
-                    continue
-                }
+                HapticCueType.RESPIRATION_CREST_TRANSITION if (nowElapsedMs - lastBreathPulseMs < 1500L) -> continue
 
-                HapticCueType.CARDIO_GENTLE_LUB if (nowElapsedMs - lastCardioPulseMs < 620L) -> {
-                    continue
-                }
+                HapticCueType.CARDIO_GENTLE_LUB if (nowElapsedMs - lastCardioPulseMs < 620L) -> continue
 
                 HapticCueType.TOUCH_WATER_RIPPLE if (
                     state.activeMacroPhase == MacroPhase.PHASE_1_SAFETY_AND_VEIL &&
                         state.modality == TherapeuticModality.HORIZON_STABILIZATION
-                    ) -> {
-                    continue
-                }
+                    ) -> continue
 
-                HapticCueType.CARDIO_GENTLE_LUB if (thermalTier == ThermalGuardTier.SEVERE_PROTECT) -> {
-                    continue
-                }
+                HapticCueType.CARDIO_GENTLE_LUB if (thermalTier == ThermalGuardTier.SEVERE_PROTECT) -> continue
 
                 else -> {
-                    val effect = buildEffectForCue(cue, scale)
-                    if (effect != null) {
-                        triggerEffect(effect)
+                    if (triggerCue(cue, scale)) {
                         when (cue) {
                             HapticCueType.BILATERAL_EDGE_ANCHOR -> lastBilateralPulseMs = nowElapsedMs
                             HapticCueType.RESPIRATION_CREST_TRANSITION -> lastBreathPulseMs = nowElapsedMs
@@ -248,13 +227,31 @@ class S23UltraHapticBridge(
                             HapticCueType.TOUCH_WATER_RIPPLE -> lastTouchPulseMs = nowElapsedMs
                             HapticCueType.GROUNDING_RESCUE_PULSE -> Unit
                         }
-                        dispatched = true
+                        break
                     }
                 }
             }
         }
     }
 
+    private fun triggerCue(cue: HapticCueType, scale: Float): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val effect = buildEffectForCue(cue, scale) ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mediaVibrationAttrs != null) {
+                vibrator.vibrate(effect, mediaVibrationAttrs)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, legacyAudioAttrs)
+            }
+            return true
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(fallbackDurationMs(cue), legacyAudioAttrs)
+            return true
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
     private fun buildEffectForCue(cue: HapticCueType, scale: Float): VibrationEffect? {
         val clampedScale = scale.coerceIn(0.08f, 0.92f)
 
@@ -300,7 +297,7 @@ class S23UltraHapticBridge(
             if (composed != null) return composed
         }
 
-        // Калиброванный мягкий волновой профиль с колоколообразным огибающим (без жёсткого стука)
+        // Калиброванный мягкий волновой профиль с колоколообразной огибающей (без жёсткого стука)
         if (supportsAmplitude) {
             val peakAmp = (clampedScale * 175.0f).roundToInt().coerceIn(22, 200)
             val edgeAmp = (peakAmp * 0.38f).roundToInt().coerceIn(10, 90)
@@ -325,33 +322,24 @@ class S23UltraHapticBridge(
             }
         }
 
-        val fallbackMs = when (cue) {
-            HapticCueType.RESPIRATION_CREST_TRANSITION -> 24L
-            HapticCueType.BILATERAL_EDGE_ANCHOR -> 16L
-            HapticCueType.CARDIO_GENTLE_LUB -> 14L
-            HapticCueType.TOUCH_WATER_RIPPLE -> 9L
-            HapticCueType.GROUNDING_RESCUE_PULSE -> 32L
-        }
-        return VibrationEffect.createOneShot(fallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
+        return VibrationEffect.createOneShot(fallbackDurationMs(cue), VibrationEffect.DEFAULT_AMPLITUDE)
     }
 
+    private fun fallbackDurationMs(cue: HapticCueType): Long = when (cue) {
+        HapticCueType.RESPIRATION_CREST_TRANSITION -> 24L
+        HapticCueType.BILATERAL_EDGE_ANCHOR -> 16L
+        HapticCueType.CARDIO_GENTLE_LUB -> 14L
+        HapticCueType.TOUCH_WATER_RIPPLE -> 9L
+        HapticCueType.GROUNDING_RESCUE_PULSE -> 32L
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
     private fun composeSingle(primitiveId: Int, scale: Float): VibrationEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         return runCatching {
             VibrationEffect.startComposition()
                 .addPrimitive(primitiveId, scale.coerceIn(0.05f, 1.0f))
                 .compose()
         }.getOrNull()
-    }
-
-    private fun triggerEffect(effect: VibrationEffect?) {
-        if (effect == null) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mediaVibrationAttrs != null) {
-            vibrator.vibrate(effect, mediaVibrationAttrs)
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(effect, legacyAudioAttrs)
-        }
     }
 
     private fun isSystemHapticsDisabled(): Boolean {
