@@ -67,7 +67,6 @@ object AgslWorldLandscapeShaders {
             float2 i = floor(p);
             float2 f = fract(p);
 
-            // Квинтический Hermite u(f) и его точная производная du/df
             float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
             float2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
 
@@ -92,8 +91,7 @@ object AgslWorldLandscapeShaders {
 
         /**
          * Эродированный статистический фрактал Тейлора (H = 2 - D):
-         * возвращает (height01, slopeGradX, slopeGradY).
-         * Накопление квадрата градиента мягко сглаживает крутые склоны, имитируя природную эрозию.
+         * возвращает (height, slopeGradX, slopeGradY).
          */
         float3 erodedTaylorMountain(float2 pos, float hurstH, float activeOctaves) {
             float gain = pow(2.0, -clamp(hurstH, 0.42, 0.88));
@@ -121,7 +119,6 @@ object AgslWorldLandscapeShaders {
             return float3(sum * invNorm, gradAccum * invNorm);
         }
 
-        // Быстрый FBM для облаков и водной ряби
         float fastFbm(float2 pos, float hurstH, float activeOctaves) {
             float gain = pow(2.0, -clamp(hurstH, 0.42, 0.88));
             float sum = 0.0;
@@ -140,7 +137,6 @@ object AgslWorldLandscapeShaders {
             return sum / max(normF, 0.0001);
         }
 
-        // Вычисление неба + солнца + облаков + звёзд для произвольного направления взгляда (используется и в отражении озера)
         float3 evaluateSkyAndClouds(
             float2 rayP,
             float2 sunPos,
@@ -152,20 +148,18 @@ object AgslWorldLandscapeShaders {
             float skyT = clamp(yPos * 1.48, 0.0, 1.0);
             float3 baseSky = mix(uHorizonColorLin, uSkyColorLin, pow(max(skyT, 0.0001), 0.70));
 
-            // Мягкая тёплая дымка вдоль линии горизонта
             float horizonGlow = exp(-yPos * mix(5.0, 9.0, 1.0 - localVeil));
             baseSky += uHorizonColorLin * (horizonGlow * 0.24);
 
-            // Ми-рассеяние вокруг солнца + солнечный диск
             float2 toSun = rayP - sunPos;
             float sunDist = length(toSun);
             float mieWide = exp(-sunDist * 2.15) * (0.28 + 0.48 * uSolarDiscIntensity);
             float mieTight = exp(-sunDist * 8.50) * (0.35 + 0.75 * uSolarDiscIntensity);
-            float discSharp = 1.0 - smoothstep(0.022, 0.048 + localVeil * 0.04, sunDist);
+            float aboveHorizonSun = smoothstep(-0.02, 0.025, sunPos.y);
+            float discSharp = (1.0 - smoothstep(0.022, 0.048 + localVeil * 0.04, sunDist)) * aboveHorizonSun;
 
             float3 skyCol = baseSky + uSunColorLin * (mieWide * 0.42 + mieTight * 0.55 + discSharp * uSolarDiscIntensity * 1.15);
 
-            // Мягкие звёзды в ранней фазе сумерек (без резкого мерцания)
             if (uStarfieldVis > 0.01 && yPos > 0.06) {
                 float2 starGrid = rayP * 48.0;
                 float2 cellId = floor(starGrid);
@@ -181,7 +175,6 @@ object AgslWorldLandscapeShaders {
                 }
             }
 
-            // Объёмные облака со сдвигом домена (Domain Warping) и подсветкой от солнца
             if (uCloudCoverage > 0.02 && yPos > 0.01) {
                 float cloudPersp = 0.35 / (yPos + 0.26);
                 float2 cUv = float2(
@@ -194,7 +187,6 @@ object AgslWorldLandscapeShaders {
                 float cloudMask = smoothstep(cloudThreshold, cloudThreshold + 0.28, densityRaw);
                 cloudMask *= smoothstep(0.01, 0.20, yPos) * (1.0 - smoothstep(0.48, 0.88, yPos) * 0.35);
 
-                // Освещение краёв облаков солнцем (silver/amber lining)
                 float forwardScatter = exp(-sunDist * 2.8) * (1.0 - cloudMask * 0.45);
                 float3 cloudLit = mix(uSkyColorLin * 1.25 + uHorizonColorLin * 0.35, uSunColorLin * 1.35, 0.35 + 0.55 * forwardScatter);
                 float3 cloudShadow = mix(uSkyColorLin, uGroundColorLin, 0.22);
@@ -207,8 +199,8 @@ object AgslWorldLandscapeShaders {
         }
 
         /**
-         * Оценка многослойных гор и долинного тумана для заданного горизонтального луча.
-         * Возвращает: float4(colorLin.rgb, mountainOcclusionMask01)
+         * Оценка 3 параллакс-слоёв гор и долинного тумана с корректной Porter-Duff композицией.
+         * Возвращает: float4(unpremultipliedRgb, mountainOcclusionMask01)
          */
         float4 evaluateMountainsAndMist(
             float2 rayP,
@@ -225,71 +217,70 @@ object AgslWorldLandscapeShaders {
             float sunDirX = clamp(sunPos.x - rayP.x, -1.0, 1.0);
             float sunHeight = clamp((uSunElevationDeg + 5.0) / 28.0, 0.05, 1.0);
 
-            // Слой 1: Дальние альпийские пики (высокая воздушная перспектива)
+            // Слой 1: Дальние альпийские пики (чётко поднимаются над горизонтом)
             {
                 float xFar = rayP.x * 1.45 + uGyroParallax.x * 0.24 + uAntiTroxlerDrift.x * 0.75 + uTimeSec * 0.003;
                 float3 mFar = erodedTaylorMountain(float2(xFar, 3.1), hurstH, effOctaves);
-                float hFar = 0.035 + (mFar.x - 0.32) * 0.28 * (0.45 + 0.55 * vis);
-                float maskFar = 1.0 - smoothstep(hFar - 0.012, hFar + 0.018, rayP.y);
+                float hFar = 0.045 + mFar.x * 0.42 * (0.45 + 0.55 * vis);
+                float maskFar = 1.0 - smoothstep(hFar - 0.012, hFar + 0.020, rayP.y);
 
                 float slopeShade = clamp(0.5 + 0.45 * mFar.y * sunDirX + 0.25 * sunHeight, 0.15, 1.0);
                 float3 rockFar = mix(uGroundColorLin, uHorizonColorLin, 0.48 + 0.20 * uDepthSep);
                 rockFar += uSunColorLin * (slopeShade * 0.14 * uSolarDiscIntensity);
 
-                // Долинный туман у основания дальних гор
-                float mistFar = exp(-max(rayP.y + 0.02, 0.0) * 14.0) * uValleyMistDensity * 0.65;
+                float mistFar = exp(-max(rayP.y + 0.01, 0.0) * 14.0) * uValleyMistDensity * 0.65;
                 rockFar = mix(rockFar, uHorizonColorLin * 1.05, mistFar);
 
-                col = mix(col, rockFar, maskFar * vis * 0.85);
-                totalMask = max(totalMask, maskFar * vis * 0.85);
+                float wFar = maskFar * vis * 0.86;
+                col = col * (1.0 - wFar) + rockFar * wFar;
+                totalMask = totalMask + (1.0 - totalMask) * wFar;
             }
 
-            // Слой 2: Средние хребты с тёплой каймой гребня и туманом в ложбине
+            // Слой 2: Средние хребты с тёплой каймой гребня и туманом в ложбинах
             {
                 float xMid = rayP.x * 2.20 + uGyroParallax.x * 0.62 + uAntiTroxlerDrift.x * 1.05 + uTimeSec * 0.005;
                 float3 mMid = erodedTaylorMountain(float2(xMid, 11.7), hurstH, effOctaves);
-                float hMid = -0.012 + (mMid.x - 0.34) * 0.24 * (0.50 + 0.60 * vis);
-                float maskMid = 1.0 - smoothstep(hMid - 0.009, hMid + 0.014, rayP.y);
+                float hMid = 0.014 + mMid.x * 0.27 * (0.50 + 0.50 * vis);
+                float maskMid = 1.0 - smoothstep(hMid - 0.009, hMid + 0.015, rayP.y);
 
                 float crestRim = exp(-abs(rayP.y - hMid) * 85.0) * uSolarDiscIntensity;
                 float slopeMid = clamp(0.45 + 0.50 * mMid.y * sunDirX, 0.12, 1.0);
                 float3 rockMid = mix(uGroundColorLin, uHorizonColorLin, 0.28 + 0.16 * uDepthSep);
                 rockMid += uSunColorLin * ((slopeMid * 0.16 + crestRim * 0.28) * (1.0 - localVeil * 0.5));
 
-                float mistMid = exp(-max(rayP.y + 0.03, 0.0) * 18.0) * uValleyMistDensity * 0.48;
+                float mistMid = exp(-max(rayP.y + 0.01, 0.0) * 18.0) * uValleyMistDensity * 0.48;
                 rockMid = mix(rockMid, uHorizonColorLin, mistMid);
 
                 float wMid = maskMid * vis * 0.92;
-                col = mix(col, rockMid, wMid);
-                totalMask = max(totalMask, wMid);
+                col = col * (1.0 - wMid) + rockMid * wMid;
+                totalMask = totalMask + (1.0 - totalMask) * wMid;
             }
 
-            // Слой 3: Ближний береговой массив над водой
+            // Слой 3: Ближний береговой массив прямо над водной гладью
             {
                 float xNear = rayP.x * 3.15 + uGyroParallax.x * 1.10 - uAntiTroxlerDrift.x * 0.55 + uTimeSec * 0.008;
                 float3 mNear = erodedTaylorMountain(float2(xNear, 27.4), hurstH, effOctaves);
-                float hNear = -0.055 + (mNear.x - 0.36) * 0.14 * (0.45 + 0.55 * vis);
+                float hNear = 0.002 + mNear.x * 0.11 * (0.45 + 0.55 * vis);
                 float maskNear = 1.0 - smoothstep(hNear - 0.006, hNear + 0.010, rayP.y);
 
                 float3 rockNear = mix(uGroundColorLin * 0.78, uHorizonColorLin, 0.10 * (1.0 - uDepthSep));
                 rockNear += uSunColorLin * (clamp(0.4 + 0.4 * mNear.y * sunDirX, 0.0, 1.0) * 0.10 * uSolarDiscIntensity);
 
                 float wNear = maskNear * vis * 0.97;
-                col = mix(col, rockNear, wNear);
-                totalMask = max(totalMask, wNear);
+                col = col * (1.0 - wNear) + rockNear * wNear;
+                totalMask = totalMask + (1.0 - totalMask) * wNear;
             }
 
-            return float4(col, clamp(totalMask, 0.0, 1.0));
+            if (totalMask <= 0.0005) return float4(0.0);
+            return float4(col / totalMask, clamp(totalMask, 0.0, 1.0));
         }
 
-        // ACES Filmic тонемаппинг (Krzysztof Narkowicz): сохраняет натуральные переходы яркого солнца и воды
         float3 acesFilmicToneMap(float3 x) {
             float3 a = x * (2.51 * x + 0.03);
             float3 b = x * (2.43 * x + 0.59) + 0.14;
             return clamp(a / max(b, float3(0.0001)), float3(0.0), float3(1.0));
         }
 
-        // Interleaved Gradient Noise (Jorge Jimenez) для 10-битного сглаживания OLED-градиентов
         float ignDither(float2 pixelCoord) {
             float3 magic = float3(0.06711056, 0.00583715, 52.9829189);
             return fract(magic.z * fract(dot(pixelCoord, magic.xy))) - 0.5;
@@ -309,14 +300,12 @@ object AgslWorldLandscapeShaders {
 
             float2 p = float2((uv.x - 0.5) * aspect, 0.5 - uv.y);
 
-            // Локальное очищение «матового стекла» под дыханием и в точке касания пальцем
             float2 touchCentered = float2((uTouchPos.x - 0.5) * aspect, 0.5 - uTouchPos.y);
             float touchDist = length(p - touchCentered);
             float touchClearWindow = uTouchEnergy * exp(-touchDist * touchDist * 7.5);
             float centerClearWindow = uBreathAperture * 0.28 * exp(-dot(p, p) * 2.4);
             float localVeil = clamp(uVeilDensity * (1.0 - 0.78 * clamp(touchClearWindow + centerClearWindow, 0.0, 1.0)), 0.0, 1.0);
 
-            // Дыхательная рефракция сквозь полупрозрачную вуаль (без искажений после снятия вуали)
             float2 glassRefract = float2(
                 sin(uv.y * 12.0 + uTimeSec * 0.35),
                 cos(uv.x * 10.0 - uTimeSec * 0.28)
@@ -328,7 +317,6 @@ object AgslWorldLandscapeShaders {
             float horizonY = uGravityShift + uAntiTroxlerDrift.y * 0.32 + uGyroParallax.y * 0.24;
             float yRel = pView.y - horizonY;
 
-            // Положение солнца над линией горизонта
             float sunElevNorm = clamp(uSunElevationDeg / 45.0, -0.14, 0.72);
             float2 sunPos = float2(uSunAzimuthX + uGyroParallax.x * 0.16, sunElevNorm);
             float2 raySky = float2(pView.x, max(yRel, 0.0));
@@ -336,14 +324,10 @@ object AgslWorldLandscapeShaders {
             float3 sceneCol;
 
             if (yRel >= 0.0) {
-                // -------------------------------------------------------------
-                // ВЕРХНЯЯ ПОЛУСФЕРА: Небо, облака, горы и сумеречные лучи
-                // -------------------------------------------------------------
                 sceneCol = evaluateSkyAndClouds(raySky, sunPos, uHurstH, effOctaves, localVeil);
                 float4 mnt = evaluateMountainsAndMist(raySky, sunPos, uHurstH, effOctaves, localVeil);
                 sceneCol = mix(sceneCol, mnt.rgb, mnt.a);
 
-                // Объёмные лучи солнца (Crepuscular God Rays) сквозь горные перевалы
                 if (uCrepuscularRayStrength > 0.01 && uSunElevationDeg > -2.5) {
                     float2 rayVec = sunPos - raySky;
                     float rayLen = length(rayVec);
@@ -365,22 +349,16 @@ object AgslWorldLandscapeShaders {
                     sceneCol += uSunColorLin * (rayScatter * 0.34);
                 }
             } else {
-                // -------------------------------------------------------------
-                // НИЖНЯЯ ПОЛУСФЕРА: Зеркальное горное озеро, Френель, рябь и Optic Flow
-                // -------------------------------------------------------------
                 float depthBelow = max(-yRel, 0.0015);
                 float invDepth = 1.0 / (depthBelow + 0.055);
 
-                // Перспективное отображение водной поверхности для оптического потока (шаг 1.1 м/с)
                 float waterZ = invDepth * 0.50 + uOpticFlowPhase * 2.25;
                 float waterX = (pView.x + uGyroParallax.x * 0.72) * invDepth * 0.40;
 
-                // Аналитические градиенты капиллярной водной ряби (2 сдвинутых слоя FBM)
                 float3 waveA = noised2D(float2(waterX * 2.4 + uTimeSec * 0.14, waterZ * 1.65 - uTimeSec * 0.22));
                 float3 waveB = noised2D(float2(waterX * 4.9 - uTimeSec * 0.11, waterZ * 3.10 + uTimeSec * 0.18));
                 float2 waterNormalSlope = (waveA.yz * 0.65 + waveB.yz * 0.35) * (0.018 + 0.018 * clamp(uOpticFlowSpeed, 0.0, 1.5));
 
-                // Интерактивное искривление отражения от 10 волн касания пальцем
                 for (int i = 0; i < $$RIPPLE_CAPACITY; i++) {
                     float4 rp = uRipples[i];
                     if (rp.w > 0.004) {
@@ -394,7 +372,6 @@ object AgslWorldLandscapeShaders {
                     }
                 }
 
-                // Отражённый луч наверх (y > 0) с преломлением от ряби и волн
                 float2 reflRay = float2(
                     pView.x + waterNormalSlope.x * 0.85,
                     max(depthBelow + waterNormalSlope.y * 0.45, 0.002)
@@ -404,30 +381,23 @@ object AgslWorldLandscapeShaders {
                 float4 reflMnt = evaluateMountainsAndMist(reflRay, sunPos, uHurstH, min(effOctaves, 3.8), localVeil);
                 reflCol = mix(reflCol, reflMnt.rgb, reflMnt.a);
 
-                // Закон Френеля (Schlick): у горизонта отражение зеркальное, ближе к низу экрана просвечивает глубина воды
                 float viewCos = clamp(depthBelow * 1.65, 0.0, 1.0);
                 float fresnel = 0.14 + 0.86 * pow(max(1.0 - viewCos, 0.0001), 3.6);
                 float reflFactor = clamp(fresnel * uWaterReflectionWeight, 0.12, 0.96);
 
-                // Глубина воды и мягкие солнечные каустики на мелководье
                 float caustic = smoothstep(0.45, 0.85, waveA.x * 0.6 + waveB.x * 0.4) * (1.0 - viewCos * 0.4);
                 float3 deepWater = uWaterDeepColorLin + uHorizonColorLin * (caustic * 0.12);
 
-                // Солнечная мерцающая дорожка на гребнях волн (без резкого стробинга!)
                 float glitterAlign = exp(-abs(reflRay.x - sunPos.x) * 5.2);
                 float glitterSparkle = smoothstep(0.010, 0.036, abs(waterNormalSlope.y) + abs(waterNormalSlope.x) * 0.5);
                 float3 sunGlitter = uSunColorLin * (glitterAlign * glitterSparkle * uSolarDiscIntensity * 0.65);
 
                 sceneCol = mix(deepWater, reflCol, reflFactor) + sunGlitter;
 
-                // Мягкая линия береговой дымки на самом стыке горы и воды
                 float shoreMist = exp(-depthBelow * 34.0) * (0.28 + 0.35 * uValleyMistDensity);
                 sceneCol = mix(sceneCol, uHorizonColorLin, shoreMist);
             }
 
-            // -----------------------------------------------------------------
-            // Лёгкий силуэт прибрежных трав у нижних углов (периферическая рамка глубины)
-            // -----------------------------------------------------------------
             if (uFoliageWeight > 0.01 && uv.y > 0.72) {
                 float edgeMask = smoothstep(0.18, 0.48, abs(uv.x - 0.5)) * smoothstep(0.72, 0.99, uv.y);
                 float wind = sin(uTimeSec * 0.65 + uv.x * 8.0) * 0.025;
@@ -437,9 +407,6 @@ object AgslWorldLandscapeShaders {
                 sceneCol = mix(sceneCol, uGroundColorLin * 0.45, foliageAlpha);
             }
 
-            // -----------------------------------------------------------------
-            // Аналитическая вуаль диссоциации («матовое стекло») + локальное прояснение
-            // -----------------------------------------------------------------
             if (localVeil > 0.003) {
                 float lum = dot(sceneCol, float3(0.2126, 0.7152, 0.0722));
                 float3 desaturated = mix(sceneCol, float3(lum), localVeil * 0.42);
@@ -451,12 +418,11 @@ object AgslWorldLandscapeShaders {
                 sceneCol += uHorizonColorLin * (touchClearWindow * 0.075);
             }
 
-            // ACES тонемаппинг -> линейный sRGB -> 10-битный IGN дизеринг
             float3 toneMapped = acesFilmicToneMap(sceneCol);
             half3 srgb = linearToSrgbSafe(toneMapped);
             float dither = ignDither(fragCoord) * (1.0 / 255.0);
             half3 dithered = clamp(srgb + half3(dither), half3(0.0), half3(1.0));
-            return half4(dithered, 1.0);
+            return half4(dithered, half(1.0));
         }
     """
 }
