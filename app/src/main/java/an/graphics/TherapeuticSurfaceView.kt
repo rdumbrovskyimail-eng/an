@@ -23,6 +23,7 @@ import an.core.HardwareDisplaySpec
 import an.dynamics.BilateralTrailRingBuffer
 import an.dynamics.SomatosensoryRipplePool
 import an.timing.ThermalGuardTier
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
@@ -243,6 +244,7 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
         }
 
         override fun attachSurface(holder: SurfaceHolder, width: Int, height: Int) {
+            if (!holder.surface.isValid) return
             widthPx = width
             heightPx = height
             updateNodeBounds(width, height)
@@ -292,7 +294,6 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             val hF = heightPx.toFloat()
             val timeF = state.sessionTimeSeconds.toFloat()
 
-            // Упаковываем плоские буферы траектории и водных волн (используются в обоих шейдерах)
             packTrailBufferZeroGc(trailBuffer)
             packRippleBufferZeroGc(ripplePool)
 
@@ -455,24 +456,26 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
         private fun packTrailBufferZeroGc(trailBuffer: BilateralTrailRingBuffer) {
             trailUniformBuffer.fill(0f)
             trailBuffer.forEachFromNewest { ageIndex, x, y, decayAlpha ->
-                if (ageIndex >= AgslSomaticForegroundShaders.TRAIL_CAPACITY) break
-                val base = ageIndex * 4
-                trailUniformBuffer[base] = x
-                trailUniformBuffer[base + 1] = y
-                trailUniformBuffer[base + 2] = decayAlpha
-                trailUniformBuffer[base + 3] = 0f
+                if (ageIndex < AgslSomaticForegroundShaders.TRAIL_CAPACITY) {
+                    val base = ageIndex * 4
+                    trailUniformBuffer[base] = x
+                    trailUniformBuffer[base + 1] = y
+                    trailUniformBuffer[base + 2] = decayAlpha
+                    trailUniformBuffer[base + 3] = 0f
+                }
             }
         }
 
         private fun packRippleBufferZeroGc(ripplePool: SomatosensoryRipplePool) {
             rippleUniformBuffer.fill(0f)
             ripplePool.forEachWave { slot, x, y, radiusProgress, alpha ->
-                if (slot >= AgslSomaticForegroundShaders.RIPPLE_CAPACITY) break
-                val base = slot * 4
-                rippleUniformBuffer[base] = x
-                rippleUniformBuffer[base + 1] = y
-                rippleUniformBuffer[base + 2] = radiusProgress
-                rippleUniformBuffer[base + 3] = alpha
+                if (slot < AgslSomaticForegroundShaders.RIPPLE_CAPACITY) {
+                    val base = slot * 4
+                    rippleUniformBuffer[base] = x
+                    rippleUniformBuffer[base + 1] = y
+                    rippleUniformBuffer[base + 2] = radiusProgress
+                    rippleUniformBuffer[base + 3] = alpha
+                }
             }
         }
     }
@@ -527,7 +530,12 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             waitForPresent: Boolean
         ) {
             val h = holderRef ?: return
-            val canvas: Canvas = h.lockHardwareCanvas() ?: return
+            val canvas: Canvas = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                h.lockHardwareCanvas()
+            } else {
+                h.lockCanvas()
+            }) ?: return
+
             try {
                 val wF = widthPx.toFloat()
                 val hF = heightPx.toFloat()
@@ -559,7 +567,7 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
                         val u = i.toFloat() / steps.toFloat()
                         val ridge = (sin(u * 9.5f + state.gyroParallaxX * 4f) * 0.5f +
                             cos(u * 21.0f) * 0.25f) * hF * 0.07f * state.fractalVisibility
-                        mountainPath.lineTo(u * wF, horizonY - kotlin.math.abs(ridge))
+                        mountainPath.lineTo(u * wF, horizonY - abs(ridge))
                     }
                     mountainPath.lineTo(wF, horizonY + 2f)
                     mountainPath.close()
