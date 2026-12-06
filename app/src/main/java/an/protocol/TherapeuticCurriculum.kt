@@ -555,12 +555,6 @@ class BlockTimelineEvaluator(
         accumOpticFlowPhase = 0.0f
     }
 
-    private inline fun scanSpans(visitor: (index: Int, span: CompiledBlockSpan) -> Unit) {
-        for (i in spans.indices) {
-            visitor(i, spans[i])
-        }
-    }
-
     fun findSpanIndexForFrame(frame: Long): Int {
         val clamped = frame.coerceIn(0L, totalFrames - 1L)
         val cached = spans[cachedBlockCursor]
@@ -568,11 +562,12 @@ class BlockTimelineEvaluator(
             return cachedBlockCursor
         }
         var found = spans.lastIndex
-        scanSpans { index, span ->
-            if (clamped >= span.endFrameExclusive) continue // Kotlin 2.2 non-local continue
+        for (index in spans.indices) {
+            val span = spans[index]
+            if (clamped >= span.endFrameExclusive) continue
             if (clamped >= span.startFrame) {
                 found = index
-                break // Kotlin 2.2 non-local break
+                break
             }
         }
         cachedBlockCursor = found
@@ -696,7 +691,6 @@ class BlockTimelineEvaluator(
         outState.hapticIntensity = lerp(spec.start.hapticGain, spec.end.hapticGain, easedT)
         outState.audioOceanGain = lerp(spec.start.audioOceanGain, spec.end.audioOceanGain, easedT)
 
-        // Базовая целевая яркость до наложения дыхательной и кардио-волны
         outState.targetLuminance = horLum
         outState.clampedLuminance = horLum
     }
