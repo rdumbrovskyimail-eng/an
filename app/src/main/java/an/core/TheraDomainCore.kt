@@ -452,7 +452,7 @@ class FrameVisualState {
     var somaticCueCode: Int = 1
 
     /**
-     * Валидация кадра клиническим предохранителем (с Kotlin 2.2 guard-условиями в `when`).
+     * Валидация кадра клиническим предохранителем.
      */
     fun validateAndClampClinicalSafety(
         previousLuminance: Float,
@@ -467,9 +467,9 @@ class FrameVisualState {
         val delta = rawTarget - previousLuminance
         val maxDelta = ClinicalSafetyGuardrails.MAX_LUMINANCE_DELTA_PER_FRAME
 
-        val outcome = when (modality) {
-            TherapeuticModality.BILATERAL_SMOOTH_PURSUIT,
-            TherapeuticModality.PREDICTIVE_SACCADES if abs(delta) > maxDelta -> {
+        val outcome = when {
+            (modality == TherapeuticModality.BILATERAL_SMOOTH_PURSUIT ||
+                modality == TherapeuticModality.PREDICTIVE_SACCADES) && abs(delta) > maxDelta -> {
                 clampedLuminance = previousLuminance + maxDelta * if (delta >= 0f) 1f else -1f
                 SafetyValidationOutcome.ClampedWarning(
                     reason = "BLS luminance slew clamped against saccadic flicker",
@@ -477,14 +477,14 @@ class FrameVisualState {
                 )
             }
 
-            TherapeuticModality.OPTIC_FLOW_WALK
-                if opticFlowSpeedMetersPerSec > ClinicalSafetyGuardrails.MAX_OPTIC_FLOW_METERS_PER_SEC -> {
+            modality == TherapeuticModality.OPTIC_FLOW_WALK &&
+                opticFlowSpeedMetersPerSec > ClinicalSafetyGuardrails.MAX_OPTIC_FLOW_METERS_PER_SEC -> {
                 opticFlowSpeedMetersPerSec = ClinicalSafetyGuardrails.MAX_OPTIC_FLOW_METERS_PER_SEC
                 clampedLuminance = rawTarget
                 SafetyValidationOutcome.EmergencyDampened("Optic flow speed capped at 1.45 m/s")
             }
 
-            else if abs(delta) > maxDelta -> {
+            abs(delta) > maxDelta -> {
                 clampedLuminance = previousLuminance + maxDelta * if (delta >= 0f) 1f else -1f
                 SafetyValidationOutcome.ClampedWarning(
                     reason = "Global dL/dt safety ramp applied",
