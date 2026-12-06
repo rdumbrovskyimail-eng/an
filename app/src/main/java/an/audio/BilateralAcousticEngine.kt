@@ -25,14 +25,6 @@ enum class AudioComfortProfile(val masterGain: Float, val labelRu: String) {
 
 /**
  * Без-GC синтезатор терапевтического стерео-аудио в реальном времени (48 000 Гц, 16-бит PCM + TPDF дизеринг).
- *
- * Особенности версии `an`:
- * 1) Двухканальный декоррелированный розовый шум 1/f (Paul Kellet) с медленным дыхательным фильтром
- *    и несоизмеримой волновой огибающей прибоя (полностью исключает слышимые повторы);
- * 2) Гармонический ЭМДР-тон (174 Гц + 261 Гц + 87 Гц + деликатный краевой отклик 348 Гц)
- *    с постоянно-мощностным стерео-панорамированием (cos/sin);
- * 3) Кристально мягкий водный обертон при скольжении пальцем по глади в 5-й фазе;
- * 4) Настоящий 1-LSB TPDF-дизеринг (треугольное распределение) перед 16-битным квантованием.
  */
 class BilateralAcousticEngine(
     context: Context,
@@ -54,7 +46,8 @@ class BilateralAcousticEngine(
 
     @Volatile private var workerRunning: Boolean = false
     private var workerThread: Thread? = null
-    @Volatile private var audioTrack: AudioTrack? = null
+    private val trackLock = Any()
+    private var audioTrack: AudioTrack? = null
     private var focusRequest: AudioFocusRequest? = null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -66,9 +59,6 @@ class BilateralAcousticEngine(
         }
     }
 
-    /**
-     * Обновляется ровно 60 раз в секунду из главного цикла после расчёта физики и осциллятора.
-     */
     fun pushFrameState(state: FrameVisualState) {
         targetOceanGain = state.audioOceanGain.coerceIn(0f, 1f)
         targetBreathAperture = state.breathAperture.coerceIn(0f, 1f)
@@ -97,6 +87,10 @@ class BilateralAcousticEngine(
     }
 
     fun resumeEngine() {
+        if (!workerRunning) {
+            startEngine()
+            return
+        }
         requestFocus()
         isPausedBySession = false
     }
@@ -104,8 +98,8 @@ class BilateralAcousticEngine(
     fun stopAndRelease() {
         isPausedBySession = true
         workerRunning = false
-        // Мягко будим AudioTrack, чтобы блокирующий write() не держал поток на выходе
-        audioTrack?.let { tr ->
+        val activeTrack = synchronized(trackLock) { audioTrack }
+        activeTrack?.let { tr ->
             runCatching {
                 tr.pause()
                 tr.flush()
@@ -159,28 +153,38 @@ class BilateralAcousticEngine(
             .setAudioAttributes(attrs)
             .setAudioFormat(format)
             .setBufferSizeInBytes(targetBytes)
-            .setTransferMode(AudioTrack.TRANSFER_MODE_STREAM)
+            .setTransferMode(AudioTrack.MODE_STREAM)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         }
 
-        val track = runCatching { builder.build() }.getOrNull() ?: return
-        audioTrack = track
-        runCatching { track.play() }.onFailure {
+        val track = runCatching { builder.build() }.getOrNull()
+        if (track == null) {
+            workerRunning = false
+            abandonFocus()
+            return
+        }
+
+        synchronized(trackLock) {
+            audioTrack = track
+        }
+
+        val playStarted = runCatching { track.play() }.isSuccess
+        if (!playStarted) {
+            workerRunning = false
             releaseAudioTrack()
+            abandonFocus()
             return
         }
 
         val pcmChunk = ShortArray(FRAMES_PER_CHUNK * 2)
 
-        // Состояние двухканального IIR розового шума (Paul Kellet)
         var b0L = 0f; var b1L = 0f; var b2L = 0f; var b3L = 0f; var b4L = 0f; var b5L = 0f; var b6L = 0f
         var b0R = 0f; var b1R = 0f; var b2R = 0f; var b3R = 0f; var b4R = 0f; var b5R = 0f; var b6R = 0f
         var lpOceanL = 0f
         var lpOceanR = 0f
 
-        // Фазы гармонического ЭМДР-тона и водного касания
         var phaseFund = 0.0
         var phaseFifth = 0.0
         var phaseSub = 0.0
@@ -195,7 +199,7 @@ class BilateralAcousticEngine(
         val dtOctave = 348.0 / sampleRate.toDouble()
         val dtWaterA = 392.0 / sampleRate.toDouble()
         val dtWaterB = 523.25 / sampleRate.toDouble()
-        val dtSurfSwell = 0.037 / sampleRate.toDouble() // Медленный ~27-секундный природный прилив
+        val dtSurfSwell = 0.037 / sampleRate.toDouble()
 
         var smoothMaster = 0f
         var smoothOcean = 0f
@@ -207,7 +211,6 @@ class BilateralAcousticEngine(
         var smoothTouchPan = 0f
         val paramSmoothCoeff = 1.0f - exp((-2.0 * PI * 18.0 / sampleRate).toDouble()).toFloat()
 
-        // Два независимых Xorshift32 PRNG для стерео и TPDF-дизеринга
         var rngStateL = 0x5A17C931
         var rngStateR = 0x2F84D1B7
 
@@ -215,7 +218,7 @@ class BilateralAcousticEngine(
             val activeProfile = profile
             val desiredMaster = when (activeProfile) {
                 AudioComfortProfile.MUTED -> 0.0f
-                else if isPausedBySession -> 0.0f // Kotlin 2.2 guard
+                else if isPausedBySession -> 0.0f
                 else -> activeProfile.masterGain * targetDuckedByFocus
             }
 
@@ -240,7 +243,7 @@ class BilateralAcousticEngine(
             }
 
             fillStereoFrameChunk(pcmChunk, FRAMES_PER_CHUNK) { _ ->
-                if (!workerRunning) break // Kotlin 2.2 non-local break
+                if (!workerRunning) break
 
                 smoothMaster += (desiredMaster - smoothMaster) * paramSmoothCoeff
                 smoothOcean += (desOcean - smoothOcean) * paramSmoothCoeff
@@ -251,7 +254,6 @@ class BilateralAcousticEngine(
                 smoothTouchHarm += (desTouchHarm - smoothTouchHarm) * paramSmoothCoeff
                 smoothTouchPan += (desTouchPan - smoothTouchPan) * paramSmoothCoeff
 
-                // 1. Декоррелированный белый шум (-1..+1) для левого и правого каналов
                 rngStateL = rngStateL xor (rngStateL shl 13)
                 rngStateL = rngStateL xor (rngStateL ushr 17)
                 rngStateL = rngStateL xor (rngStateL shl 5)
@@ -262,7 +264,6 @@ class BilateralAcousticEngine(
                 rngStateR = rngStateR xor (rngStateR shl 5)
                 val wR = rngStateR.toFloat() * INV_INT32_MAX
 
-                // 2. Розовый шум 1/f (Paul Kellet) + дыхательный и природно-волновой LFO прибоя
                 b0L = 0.99886f * b0L + wL * 0.0555179f
                 b1L = 0.99332f * b1L + wL * 0.0750759f
                 b2L = 0.96900f * b2L + wL * 0.1538520f
@@ -294,7 +295,6 @@ class BilateralAcousticEngine(
 
                 val surfLevel = smoothOcean * (0.64f + 0.28f * smoothBreath + 0.08f * slowSwell)
 
-                // 3. Терапевтический двусторонний ЭМДР-тон (174 Гц + 261 Гц + 87 Гц)
                 phaseFund = (phaseFund + dtFund) % 1.0
                 phaseFifth = (phaseFifth + dtFifth) % 1.0
                 phaseSub = (phaseSub + dtSub) % 1.0
@@ -312,7 +312,6 @@ class BilateralAcousticEngine(
                     0.0f
                 }
 
-                // 4. Кристаллический отклик касания водной глади в 5-й фазе
                 phaseWaterA = (phaseWaterA + dtWaterA) % 1.0
                 phaseWaterB = (phaseWaterB + dtWaterB) % 1.0
                 val touchChime = if (smoothTouchHarm > 0.003f) {
@@ -323,7 +322,6 @@ class BilateralAcousticEngine(
                     0.0f
                 }
 
-                // Постоянно-мощностное стерео-панорамирование
                 val panAngle = ((smoothPan + 1.0f) * 0.25f * PI.toFloat()).coerceIn(0.0f, HALF_PI_F)
                 val panGainL = cos(panAngle)
                 val panGainR = sin(panAngle)
@@ -339,7 +337,6 @@ class BilateralAcousticEngine(
                     ((lpOceanR * surfLevel + toneSample * panGainR + touchChime * touchGainR) * smoothMaster).toDouble()
                 ).toFloat()
 
-                // 5. Настоящий 1-LSB TPDF-дизеринг (треугольное распределение (wL - wR)*0.5 в [-1, +1] LSB)
                 val tpdf = (wL - wR) * 0.5f
                 val qL = (outL * 32766.0f + tpdf).roundToInt().coerceIn(-32767, 32767) and 0xFFFF
                 val qR = (outR * 32766.0f - tpdf).roundToInt().coerceIn(-32767, 32767) and 0xFFFF
@@ -388,8 +385,11 @@ class BilateralAcousticEngine(
     }
 
     private fun releaseAudioTrack() {
-        val track = audioTrack ?: return
-        audioTrack = null
+        val track = synchronized(trackLock) {
+            val current = audioTrack
+            audioTrack = null
+            current
+        } ?: return
         runCatching {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                 track.pause()
@@ -402,7 +402,7 @@ class BilateralAcousticEngine(
 
     companion object {
         private const val SAMPLE_RATE_HZ = 48_000
-        private const val FRAMES_PER_CHUNK = 512 // ~10.67 мс на буфер
+        private const val FRAMES_PER_CHUNK = 512
         private const val INV_INT32_MAX = 1.0f / 2147483648.0f
         private const val HALF_PI_F = (PI / 2.0).toFloat()
     }
