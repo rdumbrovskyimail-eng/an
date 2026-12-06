@@ -35,10 +35,10 @@ import kotlin.math.sin
  * аллокациями памяти в горячем рендер-цикле.
  *
  * Архитектура 2-слойного аппаратного рендеринга (API 33+):
- *  - `worldNode`: рисует фотореалистичный AGSL-ландшафт (небо Rayleigh/Mie, эродированные горы,
- *    зеркальное озеро с отражением и 10 волнами) + предкэшированный Kawase-блюр при ДПДР-вуали;
+ *  - `worldNode`: рисует фотореалистичный AGSL-ландшафт (атмосфера Рэлей+Ми+Шапюи, 4 слоя эродированных гор,
+ *    озеро с Френелем/GGX/отражениями, AgX тонемаппинг) + предкэшированный blur-эффект вуали ДПДР;
  *  - `foregroundNode`: рисует кристально-резкий слой дыхания 0.1 Гц, кардио-ореола,
- *    ЭМДР-сферы с отражением на воде и интерактивных колец.
+ *    ЭМДР-сферы с отражением на воде и дисперсивных водных колец.
  */
 class TherapeuticSurfaceView @JvmOverloads constructor(
     context: Context,
@@ -56,8 +56,9 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
     var hostBridge: HostBridge? = null
 
-    private var surfaceWidthPx: Int = 1
-    private var surfaceHeightPx: Int = 1
+    private var surfaceWidthPx: Int = 0
+    private var surfaceHeightPx: Int = 0
+    private var surfaceReadyNotified: Boolean = false
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
 
     private val rendererImpl: FrameRendererBackend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -74,25 +75,36 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         val frame = holder.surfaceFrame
-        surfaceWidthPx = frame.width().coerceAtLeast(1)
-        surfaceHeightPx = frame.height().coerceAtLeast(1)
+        val w = frame.width()
+        val h = frame.height()
+        surfaceWidthPx = w.coerceAtLeast(1)
+        surfaceHeightPx = h.coerceAtLeast(1)
+        surfaceReadyNotified = false
         rendererImpl.attachSurface(holder, surfaceWidthPx, surfaceHeightPx)
-        hostBridge?.onSurfaceReadyFor60Hz(holder, surfaceWidthPx, surfaceHeightPx)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        surfaceWidthPx = width.coerceAtLeast(1)
-        surfaceHeightPx = height.coerceAtLeast(1)
-        rendererImpl.resize(surfaceWidthPx, surfaceHeightPx)
-        hostBridge?.onSurfaceReadyFor60Hz(holder, surfaceWidthPx, surfaceHeightPx)
+        if (width <= 0 || height <= 0) return
+        surfaceWidthPx = width
+        surfaceHeightPx = height
+        rendererImpl.resize(width, height)
+
+        if (!surfaceReadyNotified) {
+            surfaceReadyNotified = true
+            hostBridge?.onSurfaceReadyFor60Hz(holder, width, height)
+        } else {
+            hostBridge?.onSurfaceNeedsImmediateRedraw()
+        }
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReadyNotified = false
         hostBridge?.onSurfaceTornDown()
         rendererImpl.detachSurface()
     }
 
     override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
+        if (!surfaceReadyNotified) return
         hostBridge?.onSurfaceNeedsImmediateRedraw()
     }
 
@@ -121,7 +133,13 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
     }
 
     fun releaseRenderer() {
+        surfaceReadyNotified = false
         rendererImpl.destroy()
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -133,6 +151,13 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
                 bridge.onPointerTouchDown(event.x / w, event.y / h)
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = event.actionIndex
+                activePointerId = event.getPointerId(idx)
+                bridge.onPointerTouchDown(event.getX(idx) / w, event.getY(idx) / h)
                 return true
             }
 
@@ -159,7 +184,14 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
                 return true
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                bridge.onPointerTouchUp()
+                performClick()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
                 activePointerId = MotionEvent.INVALID_POINTER_ID
                 bridge.onPointerTouchUp()
                 return true
@@ -225,8 +257,8 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             isDither = false
         }
 
-        // Предкэшированные на старте ступени оптического размытия вуали (0.5px .. 14.0px) — 0 GC в цикле
-        private val cachedBlurEffects: Array<RenderEffect> = Array(28) { idx ->
+        // Предкэшированные на старте ступени оптического размытия (0.5px .. 20.0px) — 0 GC в цикле
+        private val cachedBlurEffects: Array<RenderEffect> = Array(40) { idx ->
             val radiusPx = (idx + 1) * 0.5f
             RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
         }
@@ -235,6 +267,7 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
         private val trailUniformBuffer = FloatArray(AgslSomaticForegroundShaders.TRAIL_CAPACITY * 4)
         private val rippleUniformBuffer = FloatArray(AgslSomaticForegroundShaders.RIPPLE_CAPACITY * 4)
 
+        private var holderRef: SurfaceHolder? = null
         private var widthPx: Int = 1
         private var heightPx: Int = 1
         private var hasSurface: Boolean = false
@@ -245,28 +278,31 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
         override fun attachSurface(holder: SurfaceHolder, width: Int, height: Int) {
             if (!holder.surface.isValid) return
-            widthPx = width
-            heightPx = height
-            updateNodeBounds(width, height)
+            holderRef = holder
+            widthPx = width.coerceAtLeast(1)
+            heightPx = height.coerceAtLeast(1)
+            updateNodeBounds(widthPx, heightPx)
             hardwareRenderer.setSurface(holder.surface)
             hardwareRenderer.start()
             hasSurface = true
         }
 
         override fun resize(width: Int, height: Int) {
-            widthPx = width
-            heightPx = height
-            updateNodeBounds(width, height)
+            widthPx = width.coerceAtLeast(1)
+            heightPx = height.coerceAtLeast(1)
+            updateNodeBounds(widthPx, heightPx)
         }
 
         override fun detachSurface() {
             hasSurface = false
+            holderRef = null
             hardwareRenderer.stop()
             hardwareRenderer.setSurface(null)
         }
 
         override fun destroy() {
             hasSurface = false
+            holderRef = null
             hardwareRenderer.stop()
             hardwareRenderer.destroy()
         }
@@ -288,7 +324,9 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             vsyncNanos: Long,
             waitForPresent: Boolean
         ) {
-            if (!hasSurface) return
+            if (!hasSurface || widthPx <= 1 || heightPx <= 1) return
+            val activeSurface = holderRef?.surface
+            if (activeSurface == null || !activeSurface.isValid) return
 
             val wF = widthPx.toFloat()
             val hF = heightPx.toFloat()
@@ -299,7 +337,11 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
             // 1. Uniform-ы мира (Pass 1)
             val octaveCap = thermalOctaveCap(thermalTier, state.fractalOctaves)
-            val rayScale = if (thermalTier == ThermalGuardTier.SEVERE_PROTECT) 0.35f else 1.0f
+            val rayScale = when (thermalTier) {
+                ThermalGuardTier.NOMINAL -> 1.0f
+                ThermalGuardTier.WARM_THROTTLED -> 0.78f
+                ThermalGuardTier.SEVERE_PROTECT -> 0.35f
+            }
 
             worldShader.setFloatUniform("uResolution", wF, hF)
             worldShader.setFloatUniform("uTimeSec", timeF)
@@ -364,7 +406,7 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             worldShader.setFloatUniform("uBlackFloor", HardwareDisplaySpec.OLED_SAFE_LINEAR_BLACK_FLOOR)
             worldShader.setFloatUniform("uRipples", rippleUniformBuffer)
 
-            // 2. Аппаратное кэшированное оптическое размытие вуали ДПДР
+            // 2. Аппаратное разрешение-независимое размытие вуали ДПДР
             applyCachedVeilBlur(state.dissociationVeilDensity, thermalTier)
 
             // 3. Uniform-ы переднего соматического слоя (Pass 2)
@@ -438,11 +480,16 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             val targetPx = if (veilDensity <= 0.025f) {
                 0.0f
             } else {
-                val maxPx = if (thermalTier == ThermalGuardTier.SEVERE_PROTECT) 7.0f else 13.5f
-                (veilDensity * veilDensity * maxPx).coerceIn(0f, 14.0f)
+                val resScale = (min(widthPx, heightPx).toFloat() / 1080.0f).coerceIn(0.75f, 1.48f)
+                val maxBasePx = if (thermalTier == ThermalGuardTier.SEVERE_PROTECT) 6.5f else 13.0f
+                (veilDensity * veilDensity * maxBasePx * resScale).coerceIn(0f, 20.0f)
             }
 
-            val bucket = if (targetPx < 0.45f) -1 else ((targetPx / 0.5f).roundToInt() - 1).coerceIn(0, 27)
+            val bucket = if (targetPx < 0.45f) {
+                -1
+            } else {
+                ((targetPx / 0.5f).roundToInt() - 1).coerceIn(0, cachedBlurEffects.lastIndex)
+            }
             if (bucket == lastAppliedBlurBucket) return
 
             lastAppliedBlurBucket = bucket
@@ -482,7 +529,8 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
     /**
      * Улучшенный резервный 2D-рендерер для Android 7.0–12 (API 24..32):
-     * небо, горный хребет, отражение в озере, дыхательная волна, ЭМДР-сфера и водные кольца.
+     * небо, солнце, 2 слоя горных хребтов с туманом, отражение в озере, дыхательная волна,
+     * шлейф ЭМДР-сферы, тепло ладони и водные кольца.
      */
     private class LegacyCanvasFallbackBackend : FrameRendererBackend {
         private var holderRef: SurfaceHolder? = null
@@ -501,13 +549,13 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
 
         override fun attachSurface(holder: SurfaceHolder, width: Int, height: Int) {
             holderRef = holder
-            widthPx = width
-            heightPx = height
+            widthPx = width.coerceAtLeast(1)
+            heightPx = height.coerceAtLeast(1)
         }
 
         override fun resize(width: Int, height: Int) {
-            widthPx = width
-            heightPx = height
+            widthPx = width.coerceAtLeast(1)
+            heightPx = height.coerceAtLeast(1)
         }
 
         override fun detachSurface() {
@@ -530,6 +578,8 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             waitForPresent: Boolean
         ) {
             val h = holderRef ?: return
+            if (!h.surface.isValid || widthPx <= 1 || heightPx <= 1) return
+
             val canvas: Canvas = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 h.lockHardwareCanvas()
             } else {
@@ -539,10 +589,14 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             try {
                 val wF = widthPx.toFloat()
                 val hF = heightPx.toFloat()
+                val minDim = min(wF, hF)
+                val cx = wF * 0.5f
+
                 val skyColor = linearToColorInt(state.skyColorLinear)
                 val horColor = linearToColorInt(state.horizonColorLinear)
                 val gndColor = linearToColorInt(state.groundColorLinear)
                 val waterColor = linearToColorInt(state.waterDeepColorLinear)
+                val sunColor = linearToColorInt(state.sunColorLinear)
                 val orbColor = linearToColorInt(state.accentOrbColorLinear)
 
                 val horizonY = hF * (0.5f - state.horizonGravityOffset - antiTroxlerDriftY * 0.2f)
@@ -558,30 +612,29 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
                 skyPaint.shader = LinearGradient(0f, 0f, 0f, hF, skyColors, skyStops, Shader.TileMode.CLAMP)
                 canvas.drawRect(0f, 0f, wF, hF, skyPaint)
 
-                // Горный силуэт вдоль горизонта
-                if (state.fractalVisibility > 0.05f) {
-                    mountainPath.reset()
-                    mountainPath.moveTo(0f, horizonY)
-                    val steps = 20
-                    for (i in 0..steps) {
-                        val u = i.toFloat() / steps.toFloat()
-                        val ridge = (sin(u * 9.5f + state.gyroParallaxX * 4f) * 0.5f +
-                            cos(u * 21.0f) * 0.25f) * hF * 0.07f * state.fractalVisibility
-                        mountainPath.lineTo(u * wF, horizonY - abs(ridge))
-                    }
-                    mountainPath.lineTo(wF, horizonY + 2f)
-                    mountainPath.close()
-                    mountainPaint.color = gndColor
-                    mountainPaint.alpha = (state.fractalVisibility * 220f).roundToInt().coerceIn(0, 255)
-                    canvas.drawPath(mountainPath, mountainPaint)
+                // Солнечный ореол над горизонтом
+                if (state.solarDiscIntensity > 0.03f) {
+                    val sx = cx + state.sunAzimuthX * wF * 0.45f
+                    val sy = horizonY - (state.sunElevationDeg / 45f) * hF * 0.55f
+                    val sr = minDim * (0.18f + 0.22f * state.solarDiscIntensity)
+                    orbPaint.shader = RadialGradient(
+                        sx, sy, sr.coerceAtLeast(12f),
+                        sunColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
+                    )
+                    orbPaint.alpha = (state.solarDiscIntensity * 210f).roundToInt().coerceIn(0, 235)
+                    canvas.drawCircle(sx, sy, sr, orbPaint)
+                    orbPaint.shader = null
                 }
 
-                val cx = wF * 0.5f
-                val minDim = min(wF, hF)
+                // 2 параллакс-слоя гор вдоль горизонта
+                if (state.fractalVisibility > 0.05f) {
+                    drawRidge(canvas, wF, hF, horizonY, 0.085f, 1.0f, state.gyroParallaxX * 2.4f, horColor, (state.fractalVisibility * 145f).roundToInt())
+                    drawRidge(canvas, wF, hF, horizonY, 0.055f, 1.65f, state.gyroParallaxX * 4.5f, gndColor, (state.fractalVisibility * 225f).roundToInt())
+                }
 
                 // Дыхательная мембрана 0.1 Гц
                 if (state.respirationWeight > 0.03f) {
-                    val r = minDim * (0.11f + 0.23f * state.breathAperture)
+                    val r = minDim * (0.12f + 0.25f * state.breathAperture)
                     orbPaint.shader = RadialGradient(
                         cx, horizonY, r.coerceAtLeast(8f),
                         horColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
@@ -591,11 +644,21 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
                     orbPaint.shader = null
                 }
 
-                // Двусторонняя ЭМДР-сфера и её отражение на воде
+                // Двусторонняя ЭМДР-сфера, шлейф и её отражение на воде
                 if (state.bilateralOrbVisibility > 0.05f) {
-                    val bx = cx + state.bilateralX * (wF * 0.40f)
-                    val by = horizonY - state.bilateralY * hF * 0.45f - minDim * 0.045f
-                    val orbR = minDim * 0.038f
+                    val spanX = wF * 0.41f
+                    trailBuffer.forEachFromNewest { ageIndex, x, y, decayAlpha ->
+                        val tx = cx + x * spanX
+                        val ty = horizonY - y * hF * 0.45f - minDim * 0.048f
+                        val tr = minDim * (0.032f - ageIndex * 0.0012f).coerceAtLeast(0.010f)
+                        orbPaint.color = orbColor
+                        orbPaint.alpha = (decayAlpha * state.bilateralOrbVisibility * 95f).roundToInt().coerceIn(0, 120)
+                        canvas.drawCircle(tx, ty, tr, orbPaint)
+                    }
+
+                    val bx = cx + state.bilateralX * spanX
+                    val by = horizonY - state.bilateralY * hF * 0.45f - minDim * 0.048f
+                    val orbR = minDim * 0.040f
 
                     orbPaint.color = orbColor
                     orbPaint.alpha = (state.bilateralOrbVisibility * 240f).roundToInt().coerceIn(0, 255)
@@ -604,10 +667,24 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
                     // Отражение на водной глади
                     orbPaint.alpha = (state.bilateralOrbVisibility * state.waterReflectionWeight * 85f)
                         .roundToInt().coerceIn(0, 140)
-                    canvas.drawCircle(bx, horizonY + minDim * 0.07f, orbR * 1.15f, orbPaint)
+                    canvas.drawCircle(bx, horizonY + minDim * 0.075f, orbR * 1.15f, orbPaint)
                 }
 
-                // Водные кольца от касаний
+                // Тепло ладони/пальца и водные кольца
+                if (state.touchEnergy > 0.02f || palmWarmth > 0.02f) {
+                    val tx = state.activeTouchX * wF
+                    val ty = state.activeTouchY * hF
+                    val tr = minDim * (0.08f + 0.09f * palmWarmth)
+                    orbPaint.shader = RadialGradient(
+                        tx, ty, tr.coerceAtLeast(10f),
+                        orbColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
+                    )
+                    orbPaint.alpha = ((state.touchEnergy * 90f + palmWarmth * 110f) * (0.4f + 0.6f * state.somaticAgencyWeight))
+                        .roundToInt().coerceIn(0, 200)
+                    canvas.drawCircle(tx, ty, tr, orbPaint)
+                    orbPaint.shader = null
+                }
+
                 ringPaint.color = horColor
                 ringPaint.strokeWidth = minDim * 0.006f
                 ripplePool.forEachWave { _, x, y, progress, alpha ->
@@ -617,6 +694,34 @@ class TherapeuticSurfaceView @JvmOverloads constructor(
             } finally {
                 h.unlockCanvasAndPost(canvas)
             }
+        }
+
+        private fun drawRidge(
+            canvas: Canvas,
+            wF: Float,
+            hF: Float,
+            horizonY: Float,
+            heightScale: Float,
+            freqScale: Float,
+            phaseShift: Float,
+            color: Int,
+            alpha: Int
+        ) {
+            mountainPath.reset()
+            mountainPath.moveTo(0f, horizonY)
+            val steps = 28
+            for (i in 0..steps) {
+                val u = i.toFloat() / steps.toFloat()
+                val ridge = (sin(u * 9.5f * freqScale + phaseShift) * 0.52f +
+                    cos(u * 21.0f * freqScale - phaseShift * 0.7f) * 0.28f +
+                    sin(u * 37.0f * freqScale) * 0.12f) * hF * heightScale
+                mountainPath.lineTo(u * wF, horizonY - abs(ridge))
+            }
+            mountainPath.lineTo(wF, horizonY + 2f)
+            mountainPath.close()
+            mountainPaint.color = color
+            mountainPaint.alpha = alpha.coerceIn(0, 255)
+            canvas.drawPath(mountainPath, mountainPaint)
         }
 
         private fun linearToColorInt(lin: FloatArray): Int {
