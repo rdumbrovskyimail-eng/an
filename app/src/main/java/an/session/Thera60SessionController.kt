@@ -42,8 +42,8 @@ data class SessionUiSnapshot(
     val blockTitleRu: String = TwentyBlockCurriculum.blocks.first().titleRu,
     val somaticPromptRu: String = TwentyBlockCurriculum.blocks.first().somaticPromptRu,
     val sessionProgress: Float = 0f,
-    val veilDensity: Float = 0.86f,
-    val fractalDimensionD: Float = 1.20f,
+    val veilDensity: Float = 0.84f,
+    val fractalDimensionD: Float = 1.18f,
     val sunElevationDeg: Float = -4.5f,
     val breathIsInhale: Boolean = true,
     val showBreathCue: Boolean = false,
@@ -70,7 +70,7 @@ data class SessionUiSnapshot(
  *
  * Связывает 60.000 Гц VSync-пейсер (S23Ultra60HzPacer) со строго однопроходной покадровой логикой,
  * фазонепрерывными осцилляторами, гироскопически-сенсорным полем, X-axis LRA-хаптиком,
- * стерео-аудио 1/f и аппаратным AGSL-рендерером без аллокаций в горячем цикле.
+ * пространственным стерео-аудио 1/f и аппаратным AGSL-рендерером без аллокаций в горячем цикле.
  */
 class Thera60SessionController(application: Application) :
     AndroidViewModel(application),
@@ -97,8 +97,14 @@ class Thera60SessionController(application: Application) :
     private var visualTimeCounterFrames: Long = 0L
     private var isSessionPaused: Boolean = false
     private var isSessionCompleted: Boolean = false
-    private var prevFinalClampedLuminance: Float = 0.14f
+    private var prevFinalClampedLuminance: Float = TwentyBlockCurriculum.blocks.first().start.horizonLuminance
     private var lastReportedBlockId: Int = -1
+
+    // Кэш форматированных таймеров (исключает лишнюю работу 10 раз/сек)
+    private var cachedElapsedSec: Int = -1
+    private var cachedElapsedStr: String = "00:00"
+    private var cachedTotalSec: Int = -1
+    private var cachedTotalStr: String = "14:45"
 
     private val _uiState = MutableStateFlow(createSnapshot(ThermalGuardTier.NOMINAL))
     val uiState: StateFlow<SessionUiSnapshot> = _uiState.asStateFlow()
@@ -132,11 +138,12 @@ class Thera60SessionController(application: Application) :
         pacer.bindSurfaceTo60Hz(holder.surface)
         springField.startSensors()
 
-        // Мгновенный рендер стартового кадра до запуска VSync, чтобы AMOLED не мигал чёрным
+        // Мгновенный рендер стартового кадра до запуска VSync без сдвига фаз осцилляторов
         evaluateAndRenderSingleFrame(
             frameIdx = FrameIndex(currentFrameCursor),
             vsyncNanos = System.nanoTime(),
             thermalTier = pacer.currentThermalTier,
+            advanceDynamics = false,
             dispatchOutputs = false
         )
 
@@ -150,6 +157,7 @@ class Thera60SessionController(application: Application) :
         isSurfaceReady = false
         pacer.pause()
         acousticEngine.pauseEngine()
+        hapticBridge.reset()
     }
 
     override fun onSurfaceNeedsImmediateRedraw() {
@@ -158,6 +166,7 @@ class Thera60SessionController(application: Application) :
             frameIdx = FrameIndex(currentFrameCursor),
             vsyncNanos = System.nanoTime(),
             thermalTier = pacer.currentThermalTier,
+            advanceDynamics = false,
             dispatchOutputs = false
         )
     }
@@ -192,7 +201,13 @@ class Thera60SessionController(application: Application) :
         if (oscillator.rescueState == GroundingRescueState.INACTIVE) {
             oscillator.triggerGroundingRescue()
             hapticBridge.emitGroundingRescueConfirmation()
-            if (isSessionPaused) togglePause()
+            if (isSessionPaused) {
+                isSessionPaused = false
+                if (isSurfaceReady) {
+                    pacer.start(currentFrameCursor)
+                    acousticEngine.resumeEngine()
+                }
+            }
         } else {
             oscillator.releaseGroundingRescue()
         }
@@ -205,6 +220,15 @@ class Thera60SessionController(application: Application) :
         currentFrameCursor = (ratio * (timelineEvaluator.totalFrames - 1)).toLong()
         isSessionCompleted = false
         pacer.seekToFrame(currentFrameCursor)
+        if (isSurfaceReady && isSessionPaused) {
+            evaluateAndRenderSingleFrame(
+                frameIdx = FrameIndex(currentFrameCursor),
+                vsyncNanos = System.nanoTime(),
+                thermalTier = pacer.currentThermalTier,
+                advanceDynamics = false,
+                dispatchOutputs = false
+            )
+        }
         publishUiSnapshotNow(pacer.currentThermalTier)
     }
 
@@ -212,7 +236,21 @@ class Thera60SessionController(application: Application) :
         val idx = (blockId - 1).coerceIn(0, timelineEvaluator.spans.lastIndex)
         currentFrameCursor = timelineEvaluator.spans[idx].startFrame
         isSessionCompleted = false
+        lastReportedBlockId = -1
+        oscillator.trailBuffer.reset()
+        hapticBridge.reset()
         pacer.seekToFrame(currentFrameCursor)
+
+        if (isSurfaceReady) {
+            evaluateAndRenderSingleFrame(
+                frameIdx = FrameIndex(currentFrameCursor),
+                vsyncNanos = System.nanoTime(),
+                thermalTier = pacer.currentThermalTier,
+                advanceDynamics = false,
+                dispatchOutputs = false
+            )
+        }
+
         if (isSessionPaused) {
             isSessionPaused = false
             if (isSurfaceReady) {
@@ -231,11 +269,19 @@ class Thera60SessionController(application: Application) :
         safetyAuditTracker.reset()
         currentFrameCursor = 0L
         visualTimeCounterFrames = 0L
-        prevFinalClampedLuminance = 0.14f
+        prevFinalClampedLuminance = TwentyBlockCurriculum.blocks.first().start.horizonLuminance
+        lastReportedBlockId = -1
         isSessionCompleted = false
         isSessionPaused = false
         pacer.seekToFrame(0L)
         if (isSurfaceReady) {
+            evaluateAndRenderSingleFrame(
+                frameIdx = FrameIndex(0L),
+                vsyncNanos = System.nanoTime(),
+                thermalTier = pacer.currentThermalTier,
+                advanceDynamics = false,
+                dispatchOutputs = false
+            )
             pacer.start(0L)
             acousticEngine.startEngine()
         }
@@ -278,10 +324,11 @@ class Thera60SessionController(application: Application) :
         visualTimeCounterFrames++
 
         val lastAllowedFrame = timelineEvaluator.totalFrames - 1L
+        var justCompleted = false
         val clampedIdx = if (frameIdx.value >= lastAllowedFrame) {
             if (!isSessionCompleted) {
                 isSessionCompleted = true
-                publishUiSnapshotNow(thermalTier)
+                justCompleted = true
             }
             FrameIndex(lastAllowedFrame)
         } else {
@@ -294,11 +341,12 @@ class Thera60SessionController(application: Application) :
             frameIdx = clampedIdx,
             vsyncNanos = vsyncNanos,
             thermalTier = thermalTier,
-            dispatchOutputs = !isSessionPaused
+            advanceDynamics = true,
+            dispatchOutputs = true
         )
 
         val blockChanged = frameState.activeBlockId != lastReportedBlockId
-        if (blockChanged || (visualTimeCounterFrames % 6L == 0L)) {
+        if (blockChanged || justCompleted || (visualTimeCounterFrames % 6L == 0L)) {
             lastReportedBlockId = frameState.activeBlockId
             publishUiSnapshotNow(thermalTier)
         }
@@ -311,6 +359,7 @@ class Thera60SessionController(application: Application) :
         frameIdx: FrameIndex,
         vsyncNanos: Long,
         thermalTier: ThermalGuardTier,
+        advanceDynamics: Boolean,
         dispatchOutputs: Boolean
     ) {
         // 1. Расчёт кривой текущего из 20 блоков (заполняет базовые цвета, атмосферу и blsSetpoint)
@@ -324,20 +373,28 @@ class Thera60SessionController(application: Application) :
         frameState.sessionTimeSeconds =
             visualTimeCounterFrames.toDouble() / HardwareDisplaySpec.TARGET_FPS_DOUBLE
 
-        // 2. Однократный шаг сенсомоторного поля (гироскоп, анти-Трокслер дрейф, 2D-пружина, 10 волн)
-        springField.stepFrame60Hz(frameState)
+        // 2. Шаг сенсомоторного поля (гироскоп, анти-Трокслер дрейф, 2D-пружина, 10 волн)
+        if (advanceDynamics) {
+            springField.stepFrame60Hz(frameState)
+        }
 
-        // 3. Фазонепрерывные осцилляторы: дыхание 0.1 Гц, кардио-волна, ЭМДР BLS и Rescue-огибающая
+        // 3. Фазонепрерывные осцилляторы: дыхание 0.1 Гц, кардио-волна, ЭМДР BLS, оптический поток и Rescue
         oscillator.refineFrameDynamics(
             targetBlsHz = blsSetpoint.targetBlsHz,
             targetSaccadeMix = blsSetpoint.targetSaccadeMix,
             targetSaccadeIsiMs = blsSetpoint.targetSaccadeIsiMs,
-            state = frameState
+            state = frameState,
+            advanceTime = advanceDynamics
         )
 
         // 4. Финальный клинический клампинг dL/dt и запись статистики предохранителя
-        frameState.validateAndClampClinicalSafety(prevFinalClampedLuminance, safetyAuditTracker)
-        prevFinalClampedLuminance = frameState.clampedLuminance
+        frameState.validateAndClampClinicalSafety(
+            previousLuminance = prevFinalClampedLuminance,
+            auditTracker = if (advanceDynamics) safetyAuditTracker else null
+        )
+        if (advanceDynamics) {
+            prevFinalClampedLuminance = frameState.clampedLuminance
+        }
 
         // 5. Аппаратный рендер на Adreno 740 + синхронные тактильные и акустические выходы
         attachedSurfaceView?.renderFrame60Hz(
@@ -376,6 +433,15 @@ class Thera60SessionController(application: Application) :
         val totalSec = (timelineEvaluator.totalFrames / HardwareDisplaySpec.TARGET_FPS_DOUBLE).roundToInt()
         val breathFocus = oscillator.recommendedRespirationFocusHint(frameState)
 
+        if (elapsedSec != cachedElapsedSec) {
+            cachedElapsedSec = elapsedSec
+            cachedElapsedStr = formatMmSs(elapsedSec)
+        }
+        if (totalSec != cachedTotalSec) {
+            cachedTotalSec = totalSec
+            cachedTotalStr = formatMmSs(totalSec)
+        }
+
         return SessionUiSnapshot(
             activeBlockId = blockSpec.blockId,
             macroPhase = blockSpec.macroPhase,
@@ -401,8 +467,8 @@ class Thera60SessionController(application: Application) :
             maxJitterMs = metrics.maxJitterMs,
             safetyClampedCount = safetyAuditTracker.clampedWarningCount + safetyAuditTracker.emergencyDampenedCount,
             supportsLraPrimitives = hapticBridge.supportsHardwarePrimitives(),
-            formattedElapsed = formatMmSs(elapsedSec),
-            formattedTotal = formatMmSs(totalSec)
+            formattedElapsed = cachedElapsedStr,
+            formattedTotal = cachedTotalStr
         )
     }
 
