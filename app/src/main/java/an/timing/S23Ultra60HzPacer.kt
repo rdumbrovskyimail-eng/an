@@ -36,7 +36,7 @@ enum class ThermalGuardTier {
 /**
  * Без-GC кольцевой буфер телеметрии кадров на 240 слотов (ровно 4 секунды @ 60 Гц).
  */
-class TimingTelemetryRingBuffer(private val capacity: Int = 240) {
+class TimingTelemetryRingBuffer(val capacity: Int = 240) {
     @PublishedApi internal val frameIntervalsNs = LongArray(capacity)
     @PublishedApi internal val validFlags = BooleanArray(capacity)
     @PublishedApi internal var writeCursor: Int = 0
